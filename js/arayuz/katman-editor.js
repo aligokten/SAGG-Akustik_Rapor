@@ -26,6 +26,13 @@ const TUR_RENKLERI = { masif: '#8a94a3', siva: '#d8c9a8', bosluk: '#5fb8ad' };
  * @param {Object} [opts]
  * @param {Object} [opts.katmanDetay]   hesap.js'ten dönen katmanliElemaniCoz sonucu (canlı özet için)
  */
+/**
+ * Tablonun sütun sayısı: taşıma, tür, hazır malzeme, ad, kalınlık, yoğunluk,
+ * m′, sil. Başlık ve her satır türü (boşluk satırı dahil) bu sayıda hücre
+ * üretmelidir; bir test bunu denetler.
+ */
+export const SUTUN_SAYISI = 8;
+
 export function katmanEditoru(yolTabani, katmanlar, opts = {}) {
   const { katmanDetay = null, kategori = 'icDuvar' } = opts;
   const detaylar = katmanDetay?.katmanDetaylari || [];
@@ -36,13 +43,13 @@ export function katmanEditoru(yolTabani, katmanlar, opts = {}) {
     ${katmanSeridi(katmanlar, detaylar)}
     <div class="tablo-sar"><table>
       <thead><tr>
-        <th style="width:26px"></th><th>Tür</th><th>Malzeme adı</th>
-        <th class="sayi">Kalınlık (mm)</th><th class="sayi">Yoğunluk (kg/m³)</th>
+        <th style="width:26px"></th><th>Tür</th><th>Hazır malzeme</th><th>Malzeme adı</th>
+        <th>Kalınlık (mm)</th><th>Yoğunluk (kg/m³)</th>
         <th class="sayi">m′ (kg/m²)</th><th></th>
       </tr></thead>
       <tbody>
         ${katmanlar.length === 0
-          ? '<tr><td colspan="7" class="soluk" style="text-align:center;padding:14px">Henüz katman eklenmedi.</td></tr>'
+          ? `<tr><td colspan="${SUTUN_SAYISI}" class="soluk" style="text-align:center;padding:14px">Henüz katman eklenmedi.</td></tr>`
           : katmanlar.map((k, idx) => katmanSatiri(yolTabani, k, idx, katmanlar.length, detaylar[idx])).join('')}
       </tbody>
     </table></div>
