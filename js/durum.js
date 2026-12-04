@@ -347,6 +347,11 @@ export function kaydet(durum) {
   } catch { /* depolama kullanılamıyor olabilir */ }
 }
 
+/** Dışarıdan gelen (dosya, son projeler) bir proje verisini güncel biçime getirir. */
+export function normallestir(d) {
+  return cepheleriNormallestir(projeKimliklerinigGuncelle(d));
+}
+
 /** Tarayıcıdan okur. */
 export function yukle() {
   try {

@@ -638,6 +638,31 @@ Kapak ve arka kapak antet, altbilgi ve lisans künyesi taşımaz ve içindekiler
 listelenmez; ama sayfa sayımına girerler, bu yüzden içindekilerin numaraları kapaktan
 sonrasını doğru sayar.
 
+## Başlangıç ekranı ve son projeler
+
+Uygulama (web, Windows ve macOS) AutoCAD'in giriş ekranına benzeyen bir **Başlangıç**
+ekranıyla açılır:
+
+- Solda **Yeni proje**, **Proje aç…** (JSON dosyası) ve **Örnek proje** düğmeleri.
+- Sağda **Son projeler**: her proje bir kart; önizleme olarak binanın resmi ya da ilk
+  vaziyet/kat planı görseli kullanılır, kartta ad, son açılma tarihi, konum, rapor kodu ve
+  bileşen sayısı yazar. Açık proje "Açık" olarak işaretlenir.
+- Izgara / liste görünümü, **Sırala** (son açılan, son değişiklik, ad, oluşturma tarihi) ve
+  arama. Kartın üzerindeki düğmelerle proje **başa sabitlenir**, **JSON olarak indirilir**
+  ya da **listeden kaldırılır**.
+
+Projeler ayrıca kaydetmeye gerek olmadan, son değişiklikten 1,5 sn sonra bu listeye yazılır.
+Başka bir projeye geçmek (kart, Yeni proje, Örnek proje, Proje aç, Sıfırla) açık projeyi önce
+listeye kaydeder; böylece hiçbir çalışma kaybolmaz. Boş, dokunulmamış bir proje listeye
+girmez; ad verildiği ya da ilk bileşen eklendiği anda girer. Sabitlenmemiş en fazla 60 proje
+tutulur.
+
+Liste cihaza ve tarayıcıya özeldir (IndexedDB; masaüstü uygulamasında uygulamanın kendi
+deposu). Projeyi başka bir bilgisayara taşımak için **Projeyi indir** ile alınan JSON dosyası
+kullanılır. Dosya projenin kimliğini taşıdığı için, aynı dosya tekrar açıldığında listede yeni
+kart açılmaz, aynı kart güncellenir. Kod: `js/veri/son-projeler.js`,
+`js/arayuz/sekme-baslangic.js`.
+
 ## Raporun ön bölümü
 
 Teslim edilen akustik rapor, hesap sayfalarından ibaret değildir: önünde parsel künyesi,

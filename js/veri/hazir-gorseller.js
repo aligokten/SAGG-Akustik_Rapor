@@ -17,41 +17,13 @@
  */
 
 import { yeniId } from '../arayuz/ortak.js';
+import { idbDeposu } from './idb-depo.js';
 
 /** Kitaplıkta tutulabilen görsel türleri (bkz. GORSEL_BOLUMLERI). */
 export const HAZIR_TURLER = ['uzmanBelgesi', 'noktaDetay'];
 
 const VT_ADI = 'sagg-akustik-hazir-gorseller';
 const DEPO = 'gorseller';
-
-/** Tarayıcının IndexedDB'si üzerinde kitaplık deposu. */
-function indexedDbDeposu() {
-  let vtSozu = null;
-  const vt = () => {
-    vtSozu ??= new Promise((coz, reddet) => {
-      const istek = indexedDB.open(VT_ADI, 1);
-      istek.onupgradeneeded = () => istek.result.createObjectStore(DEPO, { keyPath: 'id' });
-      istek.onsuccess = () => coz(istek.result);
-      istek.onerror = () => reddet(istek.error);
-    });
-    return vtSozu;
-  };
-  const islem = async (kip, is) => {
-    const db = await vt();
-    return new Promise((coz, reddet) => {
-      const tx = db.transaction(DEPO, kip);
-      const sonuc = is(tx.objectStore(DEPO));
-      tx.oncomplete = () => coz(sonuc?.result);
-      tx.onerror = () => reddet(tx.error);
-      tx.onabort = () => reddet(tx.error);
-    });
-  };
-  return {
-    hepsi: () => islem('readonly', (d) => d.getAll()),
-    yaz: (kayit) => islem('readwrite', (d) => d.put(kayit)),
-    sil: (id) => islem('readwrite', (d) => d.delete(id)),
-  };
-}
 
 let depo = null;
 let liste = [];
@@ -65,7 +37,7 @@ export function depoAyarla(yeniDepo) {
 }
 
 function depoAl() {
-  if (!depo && typeof indexedDB !== 'undefined') depo = indexedDbDeposu();
+  if (!depo && typeof indexedDB !== 'undefined') depo = idbDeposu(VT_ADI, DEPO);
   return depo;
 }
 

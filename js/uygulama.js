@@ -13,9 +13,11 @@ import { oturumBandiniBaslat, demoMu, ILETISIM_EPOSTA } from './arayuz/oturum-ba
 import { v3ProjeyiDonustur, v3SemasiMi } from './veri/v3-donusturucu.js';
 import * as FAV from './veri/favoriler.js';
 import * as HAZIR from './veri/hazir-gorseller.js';
+import * as SP from './veri/son-projeler.js';
 import { favoriTaslaginiAyarla, favoriTaslaginiOku, favoriTaslaginiTemizle } from './arayuz/katman-editor.js';
 import * as D from './durum.js';
 import { projeyiHesapla } from './hesap.js';
+import * as sekmeBaslangic from './arayuz/sekme-baslangic.js';
 import * as sekmePanel from './arayuz/sekme-panel.js';
 import * as sekmeProje from './arayuz/sekme-proje.js';
 import * as sekmeOnBolum from './arayuz/sekme-onbolum.js';
@@ -46,7 +48,10 @@ const YONETMELIK_TABLOLARI = {
 let durum = D.yukle();
 const yeniProjeyleAcildi = !durum;
 durum ||= D.bosProje();
-let etkinSekme = 'panel';
+SP.kimlikAta(durum);
+// Uygulama, AutoCAD'deki gibi son projelerin listelendiği başlangıç
+// ekranıyla açılır; açık proje orada "Açık" kartı olarak görünür.
+let etkinSekme = 'baslangic';
 
 const TEMA_DEPO = 'sagg-akustik-tema';
 
@@ -55,7 +60,9 @@ const TEMA_DEPO = 'sagg-akustik-tema';
  * `eksik` ise gereksinimi sağlamayan bileşen sayısını verir.
  */
 const SEKMELER = [
-  { grup: 'Genel', id: 'panel',   ad: 'Panel',              simge: '▤',
+  { grup: 'Genel', id: 'baslangic', ad: 'Başlangıç',
+    baslik: 'Başlangıç', yol: 'Son projeler · yeni proje · proje aç' },
+  { id: 'panel',   ad: 'Panel',              simge: '▤',
     baslik: 'Panel', yol: 'Akustik performans genel görünümü' },
   { id: 'proje',   ad: 'Proje künyesi',      simge: '▣',
     baslik: 'Proje künyesi', yol: 'Künye, hedef sınıf ve hesap ayarları' },
@@ -439,6 +446,106 @@ function dosyaOku(dosya, geriCagri) {
   okuyucu.readAsText(dosya);
 }
 
+/* ── Son projeler (başlangıç ekranı) ────────────────────────────────── */
+
+const BASLANGIC_DEPO = 'sagg-akustik-baslangic';
+
+function baslangicTercihi() {
+  try { return JSON.parse(localStorage.getItem(BASLANGIC_DEPO)) || {}; } catch { return {}; }
+}
+
+function baslangicTercihiAyarla(degisiklik) {
+  const t = { ...baslangicTercihi(), ...degisiklik };
+  try { localStorage.setItem(BASLANGIC_DEPO, JSON.stringify(t)); } catch { /* yoksay */ }
+}
+
+/**
+ * Açık proje, son değişiklikten 1,5 sn sonra son projeler listesine yazılır.
+ * Liste başlangıç ekranında kart olarak görünür.
+ */
+let sonProjeZamani = null;
+function sonProjeyiZamanla() {
+  clearTimeout(sonProjeZamani);
+  sonProjeZamani = setTimeout(() => sonProjeyiKaydet(), 1500);
+}
+
+// Son yazılan içerik: sekme değiştirmek gibi içeriği değiştirmeyen çizimler
+// "son değişiklik" tarihini tazelemesin diye aynı içerik yeniden yazılmaz.
+const sonYazilan = { kimlik: '', json: '' };
+
+async function sonProjeyiKaydet(ek = {}, d = durum) {
+  clearTimeout(sonProjeZamani);
+  if (!SP.kullanilabilir()) return null;
+  SP.kimlikAta(d);
+  const json = JSON.stringify(d);
+  const ayni = sonYazilan.kimlik === d.kimlik && sonYazilan.json === json && SP.ozetBul(d.kimlik);
+  if (ayni && !ek.acildi && !ek.dosyaAdi) return null;
+  try {
+    const sonuc = await SP.kaydet(d, { ...ek, onizleme: await onizlemeUret(d) });
+    if (sonuc) Object.assign(sonYazilan, { kimlik: d.kimlik, json });
+    return sonuc;
+  } catch {
+    return null;   // depo dolu/kapalı: liste güncellenmez, çalışma etkilenmez
+  }
+}
+
+/**
+ * Kart önizlemesi: binanın resmi, yoksa ilk vaziyet planı / kat planı /
+ * kesit, yoksa herhangi bir ön bölüm görseli. Liste hafif kalsın diye en çok
+ * 400 px genişliğe küçültülür; aynı kaynak için yeniden üretilmez.
+ */
+const onizlemeOnbellegi = { kaynak: '', sonuc: '' };
+async function onizlemeUret(d) {
+  const gorseller = (d.onbolum?.gorseller || []).filter((g) => g.veri);
+  const kaynak = d.proje?.binaResmi
+    || ['vaziyet', 'katPlani', 'kesit'].map((t) => gorseller.find((g) => g.tur === t)?.veri).find(Boolean)
+    || gorseller[0]?.veri || '';
+  if (!kaynak) return '';
+  if (kaynak === onizlemeOnbellegi.kaynak) return onizlemeOnbellegi.sonuc;
+  const sonuc = await new Promise((coz) => {
+    const img = new Image();
+    img.onload = () => {
+      const oran = Math.min(1, 400 / (img.naturalWidth || 400));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round((img.naturalWidth || 400) * oran));
+      c.height = Math.max(1, Math.round((img.naturalHeight || 300) * oran));
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      try { coz(c.toDataURL('image/jpeg', 0.8)); } catch { coz(''); }
+    };
+    img.onerror = () => coz('');
+    img.src = kaynak;
+  });
+  Object.assign(onizlemeOnbellegi, { kaynak, sonuc });
+  return sonuc;
+}
+
+/** Açık projeyi kaydedip başka bir projeye geçer. */
+async function projeyeGec(yeni, { sekme = 'panel', ek = {} } = {}) {
+  await sonProjeyiKaydet();
+  durum = yeni;
+  SP.kimlikAta(durum);
+  etkinSekme = sekme;
+  ciz();
+  window.scrollTo({ top: 0 });
+  await sonProjeyiKaydet({ acildi: true, ...ek });
+  if (etkinSekme === 'baslangic') ciz();
+}
+
+async function sonProjeyiAc(kimlik) {
+  if (kimlik === durum.kimlik) { sekmeyeGit('panel'); return; }
+  const veri = await SP.veriAl(kimlik).catch(() => null);
+  if (!veri?.proje) { alert('Bu proje artık bulunamıyor; listeden kaldırılabilir.'); return; }
+  await projeyeGec(D.normallestir(veri));
+}
+
+function projeDosyaAdi(d) {
+  const ad = (d.proje?.ad || 'akustik-proje').replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, '').trim() || 'akustik-proje';
+  return `${ad}.json`;
+}
+
 /* ── Çizim ──────────────────────────────────────────────────────────── */
 
 /**
@@ -524,6 +631,7 @@ function ciz() {
   const kok = $('#icerik');
   const odak = odakDurumunuAl();
   const cizimler = {
+    baslangic: () => sekmeBaslangic.ciz(durum, baslangicTercihi()),
     panel: () => sekmePanel.ciz(durum, sonuclar),
     proje: () => sekmeProje.ciz(durum),
     onbolum: () => sekmeOnBolum.ciz(durum, sonuclar),
@@ -539,6 +647,7 @@ function ciz() {
   menuyuCiz(sonuclar);
   ustBasligiCiz();
   D.kaydet(durum);
+  sonProjeyiZamanla();
   canliModelleriBagla();
   // İçindekilerin sayfa numaraları, ancak sayfa yazdırma düzeninde
   // ölçülerek bulunabilir; çizimden hemen sonra doldurulur.
@@ -778,7 +887,10 @@ function olaylariBagla() {
   // Girdi değişiklikleri (delege)
   document.addEventListener('input', (e) => {
     const el = e.target;
-    if (el.dataset?.filtre === 'kutuphane') { kutuphaneyiSuz(el.value); return; }
+    if (el.dataset?.filtre === 'kutuphane' || el.dataset?.filtre === 'son-projeler') {
+      kutuphaneyiSuz(el.value);
+      return;
+    }
     if (el.dataset?.favoriAlan) {
       favoriTaslaginiAyarla(el.dataset.yolTabani, el.dataset.favoriAlan, el.value);
       return;
@@ -813,6 +925,11 @@ function olaylariBagla() {
 
   document.addEventListener('change', (e) => {
     const el = e.target;
+    if (el.dataset?.baslangicSira !== undefined) {
+      baslangicTercihiAyarla({ sira: el.value });
+      ciz();
+      return;
+    }
     if (el.dataset?.hazirOtomatik) {
       HAZIR.otomatikAyarla(el.dataset.hazirOtomatik, el.checked).catch(() => {});
       return;
@@ -872,17 +989,17 @@ function olaylariBagla() {
       yonetmelikDegistir(el);
       setTimeout(gecikmeliCiz, 0);
     } else if (el.id === 'dosya-ac' && el.files?.[0]) {
-      dosyaOku(el.files[0], (veri) => {
+      const dosya = el.files[0];
+      dosyaOku(dosya, (veri) => {
+        const ek = { dosyaAdi: dosya.name };
         if (v3SemasiMi(veri)) {
-          durum = v3ProjeyiDonustur(veri);
+          projeyeGec(v3ProjeyiDonustur(veri), { sekme: 'ayirici', ek });
           alert('"Katmanlı Model v3" formatındaki dosya içe aktarıldı. Ayırıcı elemanlar sekmesinden düzenleyebilirsiniz.');
-          ciz();
           return;
         }
         if (!veri?.proje) { alert('Bu dosya tanınan bir SAGG akustik proje biçiminde değil.'); return; }
-        durum = D.cepheleriNormallestir(veri);
         if (veri.yonetmelik) yonetmeligiUygula(veri.yonetmelik);
-        ciz();
+        projeyeGec(D.cepheleriNormallestir(veri), { ek });
       });
       el.value = '';
     } else if (el.id === 'bina-resmi' && el.files?.[0]) {
@@ -906,11 +1023,57 @@ function olaylariBagla() {
 
   // Düğmeler (delege)
   document.addEventListener('click', (e) => {
+    const kart = !e.target.closest('[data-eylem]') && e.target.closest('[data-proje-ac]');
+    if (kart) { sonProjeyiAc(kart.dataset.projeAc); return; }
     const dugme = e.target.closest('[data-eylem]');
     if (dugme) {
       const eylem = dugme.dataset.eylem;
 
       if (yolTabaniEylemiUygula(dugme)) { ciz(); return; }
+
+      if (eylem === 'proje-yeni') {
+        const yeni = D.bosProje();
+        SP.kimlikAta(yeni);
+        HAZIR.otomatikleriEkle(yeni);
+        projeyeGec(yeni, { sekme: 'proje' });
+        return;
+      }
+      if (eylem === 'proje-ornek') {
+        const ornek = D.ornekProje();
+        ornek.kimlik = SP.ORNEK_KIMLIK;
+        projeyeGec(ornek);
+        return;
+      }
+      if (eylem === 'proje-sabitle') {
+        const o = SP.ozetBul(dugme.dataset.kimlik);
+        if (o) SP.sabitle(o.kimlik, !o.sabit).then(ciz).catch(() => {});
+        return;
+      }
+      if (eylem === 'proje-indir') {
+        const k = dugme.dataset.kimlik;
+        (k === durum.kimlik ? Promise.resolve(durum) : SP.veriAl(k)).then((d) => {
+          if (!d?.proje) { alert('Proje verisi bulunamadı.'); return; }
+          indir({ ...d, yonetmelik: veriPaketiOzet() }, projeDosyaAdi(d));
+        }).catch(() => alert('Proje verisi okunamadı.'));
+        return;
+      }
+      if (eylem === 'proje-kaldir') {
+        const o = SP.ozetBul(dugme.dataset.kimlik);
+        if (!o) return;
+        const acik = o.kimlik === durum.kimlik;
+        if (confirm(`"${SP.gorunenAd(o)}" son projeler listesinden kaldırılsın mı?`
+          + (acik ? '\n\nProje şu an açık; üzerinde çalışmaya devam ederseniz listeye yeniden girer.' : '')
+          + '\n\nİndirdiğiniz proje dosyaları etkilenmez.')) {
+          if (acik) clearTimeout(sonProjeZamani);
+          SP.sil(o.kimlik).then(ciz).catch(() => {});
+        }
+        return;
+      }
+      if (eylem === 'baslangic-gorunum') {
+        baslangicTercihiAyarla({ gorunum: dugme.dataset.gorunum });
+        ciz();
+        return;
+      }
 
       const i = Number(dugme.dataset.idx);
       const j = Number(dugme.dataset.alt);
@@ -1026,22 +1189,29 @@ function olaylariBagla() {
   $('#btn-menu').addEventListener('click', () => {
     yanCubuguDegistir();
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') kenarCubuguKapat(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') kenarCubuguKapat();
+    if (e.key === 'Enter' && e.target.dataset?.projeAc) sonProjeyiAc(e.target.dataset.projeAc);
+  });
 
   $('#btn-kaydet').addEventListener('click', () => {
-    const ad = (durum.proje.ad || 'akustik-proje').replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, '').trim() || 'akustik-proje';
-    indir({ ...durum, yonetmelik: veriPaketiOzet() }, `${ad}.json`);
+    SP.kimlikAta(durum);
+    const dosyaAdi = projeDosyaAdi(durum);
+    indir({ ...durum, yonetmelik: veriPaketiOzet() }, dosyaAdi);
+    sonProjeyiKaydet({ dosyaAdi });
   });
   $('#btn-ornek').addEventListener('click', () => {
-    if (confirm('Mevcut proje örnek projeyle değiştirilecek. Devam edilsin mi?')) {
-      durum = D.ornekProje(); ciz();
+    if (confirm('Örnek proje açılacak. Mevcut proje "Son projeler" listesinde saklanır. Devam edilsin mi?')) {
+      const ornek = D.ornekProje();
+      ornek.kimlik = SP.ORNEK_KIMLIK;
+      projeyeGec(ornek);
     }
   });
   $('#btn-sifirla').addEventListener('click', () => {
-    if (confirm('Proje sıfırlanacak. Devam edilsin mi?')) {
-      durum = D.bosProje(); D.temizle();
-      HAZIR.otomatikleriEkle(durum);
-      ciz();
+    if (confirm('Yeni, boş bir projeye geçilecek. Mevcut proje "Son projeler" listesinde saklanır. Devam edilsin mi?')) {
+      const yeni = D.bosProje();
+      HAZIR.otomatikleriEkle(yeni);
+      projeyeGec(yeni, { sekme: etkinSekme === 'baslangic' ? 'proje' : etkinSekme });
     }
   });
 }
@@ -1091,6 +1261,13 @@ ciz();
 // projeye otomatik görseller eklenir ve ön bölüm sekmesi kitaplıkla çizilir.
 HAZIR.yukle().then(() => {
   if (yeniProjeyleAcildi) HAZIR.otomatikleriEkle(durum);
+  ciz();
+});
+
+// Son projeler listesi de eşzamansız okunur; açık proje "son açılan" olarak
+// işaretlenir ve başlangıç ekranı kartlarla yeniden çizilir.
+SP.yukle().then(async () => {
+  await sonProjeyiKaydet({ acildi: true });
   ciz();
 });
 
