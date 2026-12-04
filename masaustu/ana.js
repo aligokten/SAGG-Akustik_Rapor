@@ -22,7 +22,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { guncellemeyiBaslat, guncellemeyiElleDenetle } from './guncelleyici.js';
-import { guvenliYol, menuSablonu, BAGLANTILAR, PENCERE_ZEMINI, YAZDIRMA_ZEMINI } from './yardimcilar.js';
+import { guvenliYol, menuSablonu, akuYollari, BAGLANTILAR, PENCERE_ZEMINI, YAZDIRMA_ZEMINI } from './yardimcilar.js';
 
 const buDosya = path.dirname(fileURLToPath(import.meta.url));
 /** Web uygulamasının kökü (index.html'in bulunduğu dizin). */
@@ -30,6 +30,15 @@ const KOK = path.join(buDosya, '..');
 
 const SEMA = 'sagg';
 const ANA_SAYFA = `${SEMA}://yerel/index.html`;
+
+/**
+ * İşletim sisteminin verdiği, arayüzün henüz çekmediği .aku yolları (bkz.
+ * dosyayiKuyrugaAl). kur() modül yüklenirken hemen çalıştığı için bu
+ * tanımlar onun ÜSTÜNDE durmalıdır; aşağıda kalırsa dosyayla açılış
+ * "Cannot access before initialization" ile çöküyordu.
+ */
+const bekleyenDosyalar = [];
+let arayuzHazir = false;
 
 /** Tek örnek kilidi: ikinci kez açılırsa var olan pencere öne getirilir. */
 if (!app.requestSingleInstanceLock()) {
@@ -48,15 +57,24 @@ function kur() {
 
   app.setAppUserModelId('com.saggplus.akustik');
 
-  app.on('second-instance', () => {
+  // .aku dosyasıyla açılış. Windows: dosya yolu komut satırında gelir
+  // (ilk açılışta process.argv, uygulama zaten açıksa second-instance).
+  // macOS: 'open-file' olayı — hazır olmadan önce de gelebildiği için
+  // whenReady'den ÖNCE dinlenir.
+  akuYollari(process.argv).forEach(dosyayiKuyrugaAl);
+  app.on('open-file', (olay, yol) => { olay.preventDefault(); dosyayiKuyrugaAl(yol); });
+
+  app.on('second-instance', (_olay, argv) => {
     const p = BrowserWindow.getAllWindows()[0];
     if (p) { if (p.isMinimized()) p.restore(); p.focus(); }
+    akuYollari(argv).forEach(dosyayiKuyrugaAl);
   });
 
   app.whenReady().then(() => {
     protokolBagla();
     ipcMain.handle('sagg:pdfe-aktar', (olay, dosyaAdi) =>
       pdfeAktar(BrowserWindow.fromWebContents(olay.sender), dosyaAdi));
+    ipcMain.handle('sagg:bekleyen-dosyalar', () => bekleyenDosyalariVer());
     const pencere = pencereAc();
     menuKur(pencere);
     guncellemeyiBaslat(pencere);
@@ -74,6 +92,37 @@ function kur() {
  * `sagg://yerel/<yol>` isteklerini depo kökündeki dosyalara bağlar.
  * Yol, KOK dizininin dışına çıkamaz (path traversal koruması).
  */
+/* ── .aku dosyalarını açma ─────────────────────────────────────────── */
+
+/**
+ * İşletim sisteminin bize verdiği .aku yolları. Arayüz hazır olduğunda
+ * `sagg:bekleyen-dosyalar` ile çeker; sonradan gelen dosyalar için arayüze
+ * yalnızca "dosya var" haberi gönderilir, arayüz yine kendisi çeker. Böylece
+ * arayüz dinlemeye başlamadan gelen dosya kaybolmaz.
+ *
+ * Yalnızca işletim sisteminin verdiği ve .aku ile biten yollar okunur;
+ * arayüz kendi başına bir dosya yolu okutamaz.
+ */
+function dosyayiKuyrugaAl(yol) {
+  bekleyenDosyalar.push(yol);
+  const p = BrowserWindow.getAllWindows()[0];
+  if (arayuzHazir && p && !p.isDestroyed()) p.webContents.send('sagg:dosya-var');
+}
+
+async function bekleyenDosyalariVer() {
+  arayuzHazir = true;
+  const yollar = bekleyenDosyalar.splice(0);
+  const sonuc = [];
+  for (const yol of yollar) {
+    try {
+      sonuc.push({ ad: path.basename(yol), veri: await fs.readFile(yol) });
+    } catch (hata) {
+      dialog.showErrorBox('Dosya açılamadı', `${yol}\n\n${hata?.message || hata}`);
+    }
+  }
+  return sonuc;
+}
+
 function protokolBagla() {
   protocol.handle(SEMA, (istek) => {
     const hedef = guvenliYol(KOK, istek.url);

@@ -19,4 +19,11 @@ contextBridge.exposeInMainWorld('saggMasaustu', {
    * tarayıcının yazdırma penceresine düşer (bkz. js/uygulama.js).
    */
   pdfeAktar: (dosyaAdi) => ipcRenderer.invoke('sagg:pdfe-aktar', String(dosyaAdi || '')),
+  /**
+   * Çift tıklanarak açılan .aku dosyaları: { ad, veri (baytlar) } listesi.
+   * Yolları işletim sistemi verir; arayüz kendi başına dosya okutamaz.
+   */
+  bekleyenDosyalar: () => ipcRenderer.invoke('sagg:bekleyen-dosyalar'),
+  /** Uygulama açıkken yeni bir .aku dosyası açıldığında haber verir. */
+  dosyaGelince: (geriCagri) => ipcRenderer.on('sagg:dosya-var', () => geriCagri()),
 });

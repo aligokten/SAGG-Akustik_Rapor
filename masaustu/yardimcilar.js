@@ -63,6 +63,15 @@ export function yuzde(ilerleme) {
   return Math.min(100, Math.max(0, Math.round(d)));
 }
 
+/**
+ * Komut satırı argümanlarından .aku proje dosyalarının yollarını ayıklar.
+ * Windows'ta dosyaya çift tıklanınca yol argüman olarak gelir; Electron'un
+ * kendi bayrakları (--…) ve uygulama yolu elenir.
+ */
+export function akuYollari(argv = []) {
+  return argv.filter((a) => typeof a === 'string' && !a.startsWith('-') && /\.aku$/i.test(a));
+}
+
 /* ── Uygulama menüsü ─────────────────────────────────────────────── */
 
 /** macOS uygulama menüsünde görünen kısa ad. */

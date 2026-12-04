@@ -77,6 +77,19 @@ export default {
     //   certificatePassword: process.env.WIN_SERTIFIKA_PAROLASI,
   },
 
+  // .aku proje dosyaları programla ilişkilendirilir: çift tıklanınca program
+  // açılır ve dosyayı yükler (bkz. masaustu/ana.js → dosyayiKuyrugaAl).
+  // Windows'ta NSIS kayıt defterine, macOS'ta Info.plist'e
+  // (CFBundleDocumentTypes) yazılır. Simge verilmediğinde uygulama simgesi
+  // kullanılır.
+  fileAssociations: [{
+    ext: 'aku',
+    name: 'SAGG Akustik Projesi',
+    description: 'SAGG Akustik Hesap Aracı proje dosyası',
+    mimeType: 'application/x-sagg-aku',
+    role: 'Editor',
+  }],
+
   // macOS: tek bir "universal" paket hem Apple Silicon (M1–M4) hem Intel
   // Mac'te doğal çalışır; kullanıcının işlemcisini bilmesi gerekmez.
   //   - dmg: kullanıcının indirip açtığı disk görüntüsü (sürükle → Uygulamalar)

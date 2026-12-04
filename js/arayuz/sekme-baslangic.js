@@ -32,8 +32,9 @@ export function ciz(durum, tercih = {}) {
         ${simge('panel', '')} Örnek proje</button>
       <p class="baslangic-not">
         Projeleriniz bu ${ortamAdi()} otomatik saklanır ve burada listelenir.
-        Başka bir bilgisayara taşımak için proje içinde <b>Projeyi indir</b> ile
-        JSON dosyasını alın; dosyayı <b>Proje aç…</b> ile açtığınızda bu listeye de girer.
+        Başka bir bilgisayara taşımak için <b>Projeyi indir</b> ile <b>.aku</b> proje
+        dosyasını alın; dosyayı <b>Proje aç…</b> ile${globalThis.saggMasaustu ? ' ya da çift tıklayarak' : ''}
+        açtığınızda bu listeye de girer.
       </p>
     </aside>
 
@@ -101,7 +102,7 @@ function kart(o, acik) {
       <button type="button" class="ikon-dugme${o.sabit ? ' secili' : ''}" data-eylem="proje-sabitle"
         data-kimlik="${kacis(o.kimlik)}" title="${o.sabit ? 'Sabitlemeyi kaldır' : 'Başa sabitle'}">${simge('raptiye', '')}</button>
       <button type="button" class="ikon-dugme" data-eylem="proje-indir" data-kimlik="${kacis(o.kimlik)}"
-        title="Proje dosyasını (JSON) indir">${simge('indir', '')}</button>
+        title="Proje dosyasını (.aku) indir">${simge('indir', '')}</button>
       <button type="button" class="ikon-dugme" data-eylem="proje-kaldir" data-kimlik="${kacis(o.kimlik)}"
         title="Listeden kaldır">${simge('kapat', '')}</button>
     </div>

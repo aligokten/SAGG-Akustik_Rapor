@@ -14,6 +14,8 @@ import { v3ProjeyiDonustur, v3SemasiMi } from './veri/v3-donusturucu.js';
 import * as FAV from './veri/favoriler.js';
 import * as HAZIR from './veri/hazir-gorseller.js';
 import * as SP from './veri/son-projeler.js';
+import * as AKU from './veri/aku-bicimi.js';
+import { programSurumu } from './veri/lisans.js';
 import { favoriTaslaginiAyarla, favoriTaslaginiOku, favoriTaslaginiTemizle } from './arayuz/katman-editor.js';
 import * as D from './durum.js';
 import { projeyiHesapla } from './hesap.js';
@@ -429,7 +431,10 @@ function yapiKopyala(nesne) {
 /* ── Dosya işlemleri ────────────────────────────────────────────────── */
 
 function indir(veri, dosyaAdi) {
-  const blob = new Blob([JSON.stringify(veri, null, 2)], { type: 'application/json' });
+  bloguIndir(new Blob([JSON.stringify(veri, null, 2)], { type: 'application/json' }), dosyaAdi);
+}
+
+function bloguIndir(blob, dosyaAdi) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = dosyaAdi;
@@ -542,8 +547,40 @@ async function sonProjeyiAc(kimlik) {
 }
 
 function projeDosyaAdi(d) {
-  const ad = (d.proje?.ad || 'akustik-proje').replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, '').trim() || 'akustik-proje';
-  return `${ad}.json`;
+  return AKU.dosyaAdi(d.proje?.ad);
+}
+
+/** Projeyi .aku dosyası olarak indirir (yönetmelik veri paketiyle birlikte). */
+async function projeyiIndir(d) {
+  const baytlar = await AKU.akuYaz({ ...d, yonetmelik: veriPaketiOzet() }, { uygulamaSurumu: programSurumu() });
+  const dosyaAdi = projeDosyaAdi(d);
+  bloguIndir(new Blob([baytlar], { type: AKU.MIME }), dosyaAdi);
+  return dosyaAdi;
+}
+
+/**
+ * Bir proje dosyasını açar: .aku (yeni biçim), eski .json ya da
+ * "Katmanlı Model v3" JSON'u. Dosya seçme penceresi ve masaüstünde
+ * dosyaya çift tıklama aynı yoldan geçer.
+ */
+async function projeDosyasiniAc(baytlar, dosyaAdi) {
+  let veri;
+  try {
+    ({ proje: veri } = await AKU.akuOku(baytlar));
+  } catch (h) {
+    alert(h instanceof AKU.AkuHatasi ? h.message : 'Dosya okunamadı.');
+    return;
+  }
+  const ek = { dosyaAdi };
+  if (v3SemasiMi(veri)) {
+    await projeyeGec(v3ProjeyiDonustur(veri), { sekme: 'ayirici', ek });
+    alert('"Katmanlı Model v3" formatındaki dosya içe aktarıldı. Ayırıcı elemanlar sekmesinden düzenleyebilirsiniz.');
+    return;
+  }
+  if (!veri?.proje) { alert('Bu dosya tanınan bir SAGG akustik proje biçiminde değil.'); return; }
+  if (veri.yonetmelik) yonetmeligiUygula(veri.yonetmelik);
+  delete veri.yonetmelik;
+  await projeyeGec(D.cepheleriNormallestir(veri), { ek });
 }
 
 /* ── Çizim ──────────────────────────────────────────────────────────── */
@@ -990,17 +1027,7 @@ function olaylariBagla() {
       setTimeout(gecikmeliCiz, 0);
     } else if (el.id === 'dosya-ac' && el.files?.[0]) {
       const dosya = el.files[0];
-      dosyaOku(dosya, (veri) => {
-        const ek = { dosyaAdi: dosya.name };
-        if (v3SemasiMi(veri)) {
-          projeyeGec(v3ProjeyiDonustur(veri), { sekme: 'ayirici', ek });
-          alert('"Katmanlı Model v3" formatındaki dosya içe aktarıldı. Ayırıcı elemanlar sekmesinden düzenleyebilirsiniz.');
-          return;
-        }
-        if (!veri?.proje) { alert('Bu dosya tanınan bir SAGG akustik proje biçiminde değil.'); return; }
-        if (veri.yonetmelik) yonetmeligiUygula(veri.yonetmelik);
-        projeyeGec(D.cepheleriNormallestir(veri), { ek });
-      });
+      dosya.arrayBuffer().then((b) => projeDosyasiniAc(b, dosya.name));
       el.value = '';
     } else if (el.id === 'bina-resmi' && el.files?.[0]) {
       binaResminiOku(el.files[0]);
@@ -1053,7 +1080,7 @@ function olaylariBagla() {
         const k = dugme.dataset.kimlik;
         (k === durum.kimlik ? Promise.resolve(durum) : SP.veriAl(k)).then((d) => {
           if (!d?.proje) { alert('Proje verisi bulunamadı.'); return; }
-          indir({ ...d, yonetmelik: veriPaketiOzet() }, projeDosyaAdi(d));
+          return projeyiIndir(d);
         }).catch(() => alert('Proje verisi okunamadı.'));
         return;
       }
@@ -1196,9 +1223,9 @@ function olaylariBagla() {
 
   $('#btn-kaydet').addEventListener('click', () => {
     SP.kimlikAta(durum);
-    const dosyaAdi = projeDosyaAdi(durum);
-    indir({ ...durum, yonetmelik: veriPaketiOzet() }, dosyaAdi);
-    sonProjeyiKaydet({ dosyaAdi });
+    projeyiIndir(durum)
+      .then((dosyaAdi) => sonProjeyiKaydet({ dosyaAdi }))
+      .catch(() => alert('Proje dosyası oluşturulamadı.'));
   });
   $('#btn-ornek').addEventListener('click', () => {
     if (confirm('Örnek proje açılacak. Mevcut proje "Son projeler" listesinde saklanır. Devam edilsin mi?')) {
@@ -1269,7 +1296,25 @@ HAZIR.yukle().then(() => {
 SP.yukle().then(async () => {
   await sonProjeyiKaydet({ acildi: true });
   ciz();
+  masaustuDosyalariniBagla();
 });
+
+/**
+ * Masaüstünde .aku dosyasına çift tıklanınca (ya da Finder/Gezgin'den
+ * uygulama simgesine bırakılınca) ana süreç dosyayı buraya iletir.
+ * Uygulama o dosyayla açıldıysa dosya, açılışta bekleyenlerden alınır.
+ */
+async function masaustuDosyalariniBagla() {
+  const kopru = window.saggMasaustu;
+  if (!kopru?.bekleyenDosyalar) return;
+  const cek = async () => {
+    for (const d of await kopru.bekleyenDosyalar().catch(() => [])) {
+      await projeDosyasiniAc(d.veri, d.ad);
+    }
+  };
+  kopru.dosyaGelince?.(cek);
+  await cek();
+}
 
 // Oturum bilgisi ağdan geldiği için arayüz önce çizilir; demo filigranı ve
 // dışa aktarma kısıtı bilgi gelince devreye girer. Rapor sekmesi demo

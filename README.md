@@ -638,17 +638,52 @@ Kapak ve arka kapak antet, altbilgi ve lisans künyesi taşımaz ve içindekiler
 listelenmez; ama sayfa sayımına girerler, bu yüzden içindekilerin numaraları kapaktan
 sonrasını doğru sayar.
 
+## Proje dosyası: `.aku`
+
+Projeler programa özel **`.aku`** dosyası olarak kaydedilir (**Projeyi indir**) ve açılır
+(**Proje aç…**). Eski `.json` proje dosyaları açılmaya devam eder.
+
+| | |
+|---|---|
+| İçerik | Projenin tamamı: künye, hesaplar, ön bölüm, gömülü çizimler ve belgeler, yönetmelik veri paketi |
+| Yapı | Aşağıdaki zarfın JSON metni, **gzip** ile sıkıştırılmış |
+| Boyut | Örnek proje: `.aku` 3,9 KB, eski `.json` 10 KB (gömülü görseller zaten sıkıştırılmış olduğundan onlarda kazanç azdır) |
+| MIME türü | `application/x-sagg-aku` |
+
+```json
+{
+  "bicim": "SAGG-AKU",
+  "surum": 1,
+  "uygulama": "SAGG Akustik Hesap Aracı",
+  "uygulamaSurumu": "1.10.0",
+  "kaydedilme": "2026-12-04T09:15:00.000Z",
+  "proje": { "…": "eski .json dosyasının içeriğinin aynısı" }
+}
+```
+
+- **Windows ve macOS:** Kurulumla birlikte `.aku` uzantısı programla ilişkilendirilir. Dosyaya
+  **çift tıklamak** programı açar ve projeyi yükler; program zaten açıksa proje o pencerede
+  açılır. Açık proje önce son projeler listesine kaydedilir.
+- **Okuyucu hoşgörülüdür:** sıkıştırılmış `.aku`, sıkıştırılmamış `.aku` (sıkıştırmayı
+  desteklemeyen eski tarayıcılarda yazılmış olabilir) ve eski `.json` dosyalarını açar. Bozuk
+  dosya ya da programın daha yeni bir sürümüyle yazılmış dosya anlaşılır bir uyarı verir; açık
+  proje değişmez.
+- `surum` alanı ileride biçim değişirse eski dosyaları dönüştürmek içindir.
+
+Kod: `js/veri/aku-bicimi.js`; dosya ilişkilendirmesi `electron-builder.mjs` → `fileAssociations`,
+dosyanın ana süreçten arayüze iletilmesi `masaustu/ana.js` → `dosyayiKuyrugaAl`.
+
 ## Başlangıç ekranı ve son projeler
 
 Uygulama (web, Windows ve macOS) AutoCAD'in giriş ekranına benzeyen bir **Başlangıç**
 ekranıyla açılır:
 
-- Solda **Yeni proje**, **Proje aç…** (JSON dosyası) ve **Örnek proje** düğmeleri.
+- Solda **Yeni proje**, **Proje aç…** (`.aku` ya da eski `.json`) ve **Örnek proje** düğmeleri.
 - Sağda **Son projeler**: her proje bir kart; önizleme olarak binanın resmi ya da ilk
   vaziyet/kat planı görseli kullanılır, kartta ad, son açılma tarihi, konum, rapor kodu ve
   bileşen sayısı yazar. Açık proje "Açık" olarak işaretlenir.
 - Izgara / liste görünümü, **Sırala** (son açılan, son değişiklik, ad, oluşturma tarihi) ve
-  arama. Kartın üzerindeki düğmelerle proje **başa sabitlenir**, **JSON olarak indirilir**
+  arama. Kartın üzerindeki düğmelerle proje **başa sabitlenir**, **`.aku` olarak indirilir**
   ya da **listeden kaldırılır**.
 
 Projeler ayrıca kaydetmeye gerek olmadan, son değişiklikten 1,5 sn sonra bu listeye yazılır.
@@ -658,7 +693,7 @@ girmez; ad verildiği ya da ilk bileşen eklendiği anda girer. Sabitlenmemiş e
 tutulur.
 
 Liste cihaza ve tarayıcıya özeldir (IndexedDB; masaüstü uygulamasında uygulamanın kendi
-deposu). Projeyi başka bir bilgisayara taşımak için **Projeyi indir** ile alınan JSON dosyası
+deposu). Projeyi başka bir bilgisayara taşımak için **Projeyi indir** ile alınan `.aku` dosyası
 kullanılır. Dosya projenin kimliğini taşıdığı için, aynı dosya tekrar açıldığında listede yeni
 kart açılmaz, aynı kart güncellenir. Kod: `js/veri/son-projeler.js`,
 `js/arayuz/sekme-baslangic.js`.

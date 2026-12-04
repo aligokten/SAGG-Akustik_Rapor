@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   guvenliYol, surumNotu, yuzde, menuSablonu, menuEtiketleri, BAGLANTILAR, PENCERE_ZEMINI, YAZDIRMA_ZEMINI,
-  UYGULAMA_ADI, SON_SURUM_SAYFASI, kendiGuncellenebilir } from '../masaustu/yardimcilar.js';
+  UYGULAMA_ADI, SON_SURUM_SAYFASI, kendiGuncellenebilir, akuYollari } from '../masaustu/yardimcilar.js';
 import yapi from '../electron-builder.mjs';
 
 const KOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -253,4 +253,25 @@ test('macOS kendini güncellemez, indirme sayfasına yönlendirir', () => {
   assert.equal(kendiGuncellenebilir('darwin'), false);
   assert.equal(kendiGuncellenebilir('win32'), true);
   assert.match(SON_SURUM_SAYFASI, /github\.com\/aligokten\/SAGG-Akustik_Rapor\/releases\/latest$/);
+});
+
+/* ── .aku dosya ilişkilendirmesi ──────────────────────────────────── */
+
+test('.aku uzantısı programla ilişkilendirilir', () => {
+  const fa = yapi.fileAssociations;
+  assert.equal(fa.length, 1);
+  assert.equal(fa[0].ext, 'aku');
+  assert.equal(fa[0].role, 'Editor');
+  assert.equal(fa[0].mimeType, 'application/x-sagg-aku');
+});
+
+test('Komut satırından yalnızca .aku yolları ayıklanır', () => {
+  assert.deepEqual(akuYollari([
+    'C:\\Program Files\\SAGG\\SAGG Akustik Hesap Aracı.exe',
+    '--allow-file-access-from-files',
+    'C:\\Users\\ali\\Desktop\\Birgilli Konutları.aku',
+    'D:\\eski.json',
+    '/Users/ali/Proje.AKU',
+  ]), ['C:\\Users\\ali\\Desktop\\Birgilli Konutları.aku', '/Users/ali/Proje.AKU']);
+  assert.deepEqual(akuYollari(), []);
 });
