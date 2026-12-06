@@ -34,12 +34,15 @@ function cerceve(yanEtiket, ic) {
   </div>`;
 }
 
-/** Marka bloğu: SAGG işareti ve alt başlık. */
+/**
+ * Marka bloğu: SAGG Akustik Hesap Paneli'nin logosu (uygulamanın kenar
+ * çubuğundaki logo). Kapak programı tanıtır; raporu üreten ofisin adı ve
+ * bilgileri iç sayfaların antedinde yer alır, kapakta tekrarlanmaz.
+ */
 function marka() {
   return `
   <div class="kapak-marka">
-    <img class="kapak-sagg" src="assets/kapak-sagg.png" alt="SAGG">
-    <div class="kapak-marka-alt">İnşaat Mimarlık Akustik</div>
+    <img class="kapak-logo" src="assets/logo.png" alt="SAGG Akustik Hesap Paneli">
   </div>`;
 }
 

@@ -625,8 +625,13 @@ ilk açılış uyarısı kalkar ve uygulama kendini güncelleyebilir.
 Rapor, kullanıcının hazırladığı kapak tasarımıyla başlar ve arka kapakla biter. Kapak düz
 bir görüntü olarak gömülmez — **proje adı, ilgili belediye ve mahalle/ada/parsel proje
 künyesinden gelir**, bu yüzden metin canlı olmak zorundadır. Sabit olan yalnızca dekoratif
-parçalardır (mimari çizim filigranı, SAGG marka işareti ve satır simgeleri); onlar kapak
-PDF'inden çıkarılıp `assets/kapak-*.png` olarak depoya alınmıştır.
+parçalardır (mimari çizim filigranı ve satır simgeleri); onlar kapak PDF'inden çıkarılıp
+`assets/kapak-*.png` olarak depoya alınmıştır.
+
+Kapağın sol üstünde **SAGG Akustik Hesap Paneli'nin logosu** (`assets/logo.png`, uygulamanın
+kenar çubuğundaki logo) yer alır; kapak raporu üreten programı tanıtır. Raporu hazırlayan
+ofisin adı ve bilgileri kapakta tekrarlanmaz, iç sayfaların antedinde (proje künyesindeki
+**Şirket / ofis** alanı) yer alır.
 
 Kapak, A4'ün yazılabilir alanı ölçüsünde (718×1040 px) sabit bir tuvaldir ve blokları
 akışa değil tasarımdaki yerlerine göre mutlak konumlandırılır: kapakta öğeler birbirini

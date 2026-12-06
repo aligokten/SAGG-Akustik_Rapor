@@ -807,11 +807,7 @@ table.icindekiler .ic-sayfa{
 .kapak-ic{ left:88px; right:48px; top:0; bottom:0 }
 
 .kapak-marka{ position:absolute; top:96px; left:0 }
-.kapak-sagg{ width:78px; height:auto; display:block }
-.kapak-marka-alt{
-  margin-top:16px; font-size:16px; color:#3a3a3a;
-  border-bottom:1px solid #d3cec7; padding-bottom:13px; display:inline-block; min-width:225px;
-}
+.kapak-logo{ width:92px; height:auto; display:block }
 
 /* `.rapor h1{font-size:23px}` bu başlığı eziyordu; özgüllük ondan yüksek. */
 .kapak h1.kapak-baslik{
