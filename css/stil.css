@@ -477,7 +477,21 @@ details > *:last-child{margin-bottom:12px}
  * Konumları yazdırma düzenine göre hesaplanır (arayuz/sayfa-numaralari.js);
  * ekrandaki akışta yanlış yerlere düşer ve dolgular koca boşluklar açardı.
  */
-.sayfa-no, .sayfa-dolgu{ display:none }
+.sayfa-no, .sayfa-dolgu, .sayfa-qr-yer{ display:none }
+
+/* Doğrulama QR'ı (sayfa alt bilgisi): yalnızca baskıda, sol alt köşede. */
+.sayfa-qr{ display:flex; align-items:center; gap:7px }
+.sayfa-qr svg{ width:13mm; height:13mm; display:block }
+.sayfa-qr-metin{ font-size:7.5px; line-height:1.35; color:#444 }
+.sayfa-qr-metin b{ color:#222 }
+
+/* Rapor sekmesinin üstündeki doğrulama çubuğu (ekranda) */
+.dogrulama-cubugu{
+  display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;
+  padding:10px 14px; margin-bottom:14px; border:1px solid var(--cizgi); border-radius:var(--r-s);
+  background:var(--yuzey-2); font-size:13px;
+}
+.dogrulama-cubugu code{ font-size:12.5px; letter-spacing:.04em }
 
 
 
@@ -767,11 +781,22 @@ table.icindekiler .ic-sayfa{
   object-fit:cover; pointer-events:none; z-index:0;
 }
 /* İçerik katmanı filigranın üstünde; konumlandırma alt kurallarda. */
-.kapak-ic, .kapak-yan, .kapak-ust-cizgi, .kapak-alt{ position:absolute; z-index:1 }
+.kapak-ic, .kapak-yan, .kapak-ust-cizgi, .kapak-dogrulama{
+  position:absolute; right:0; bottom:92px; display:flex; align-items:center; gap:12px;
+  text-align:right; font-size:9px; line-height:1.45; color:#555;
+}
+.kapak-dogrulama-baslik{ font-size:10.5px; font-weight:700; color:#f07a2a; letter-spacing:.06em; text-transform:uppercase }
+.kapak-dogrulama-kod{ font-size:12px; font-weight:700; color:#222; letter-spacing:.06em; margin-top:3px }
+.kapak-qr{ width:27mm; height:27mm; display:block; flex:0 0 auto }
+
+.kapak-alt{ position:absolute; z-index:1 }
 
 /* Sol kenardaki dikey etiket */
 .kapak-yan{
   left:8px; top:132px;
+  /* Genişlik tanımsızken kutu sayfa genişliğine yayılıyor ve 180° döndürme
+     yazıyı sayfanın ortasına taşıyordu; dar bir kutu sol kenarda tutar. */
+  width:14px; white-space:nowrap;
   writing-mode:vertical-rl; transform:rotate(180deg);
   font-size:8.5px; letter-spacing:.2em; color:#6b6b6b; text-transform:uppercase;
 }
@@ -893,6 +918,7 @@ table.icindekiler .ic-sayfa{
   /* Sayfa numaraları ve dolgular bu kutuya göre konumlanır. */
   .rapor{border:0; padding:0; box-shadow:none; max-width:none; position:relative}
   .sayfa-dolgu{ display:block }
+  .sayfa-qr-yer{ display:block; position:absolute; left:0 }
   .sayfa-no{
     display:block; position:absolute; right:0;
     font-size:10px; color:#333; font-variant-numeric:tabular-nums;
@@ -1304,3 +1330,16 @@ table.icindekiler .ic-sayfa{
    yine tam genişlik kaplar. */
 .izgara .alan.gr-2{ grid-column:span 2 }
 @media (max-width:560px){ .izgara .alan.gr-2{ grid-column:auto } }
+
+/* Masaüstü: doğrulama hesabı giriş penceresi */
+.giris-penceresi{
+  border:1px solid var(--cizgi); border-radius:var(--r-l); padding:22px; width:min(420px, 92vw);
+  background:var(--yuzey); color:var(--metin); box-shadow:var(--golge-l);
+}
+.giris-penceresi::backdrop{ background:rgba(0,0,0,.45) }
+.giris-penceresi h3{ margin:0 0 6px; font-size:17px; text-transform:none; letter-spacing:0; color:var(--metin) }
+.giris-penceresi p{ font-size:13px; color:var(--metin-2); margin:0 0 14px }
+.giris-penceresi label{ display:grid; gap:5px; font-size:12px; color:var(--soluk); margin-bottom:10px }
+.giris-penceresi .giris-hata{ color:var(--hata); margin:4px 0 0 }
+.giris-dugmeler{ display:flex; justify-content:flex-end; gap:8px; margin-top:14px }
+@media print{ .giris-penceresi{ display:none !important } }

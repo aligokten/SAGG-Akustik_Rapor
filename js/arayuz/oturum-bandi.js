@@ -20,6 +20,16 @@ const GIRIS_SAYFASI = '/akustik/giris';
 export const ILETISIM_EPOSTA = 'info@saggplus.com';
 
 let demoOturum = false;
+let acikOturum = false;
+
+/**
+ * Sayfa akustik.saggplus.com giriş kapısının arkasında, açık bir oturumla mı
+ * çalışıyor? Rapor PDF'inin dijital kopyası web'den ancak bu durumda (aynı
+ * adrese, oturum çereziyle) yüklenebilir.
+ */
+export function oturumAcikMi() {
+  return acikOturum;
+}
 
 /**
  * Geçerli oturum demo hesabına mı ait?
@@ -81,6 +91,7 @@ export async function oturumBandiniBaslat(kap) {
     return;
   }
   if (!oturum?.email) return;
+  acikOturum = true;
 
   const bant = document.createElement('div');
   bant.className = 'oturum-bandi';

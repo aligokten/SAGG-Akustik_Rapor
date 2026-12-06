@@ -26,4 +26,14 @@ contextBridge.exposeInMainWorld('saggMasaustu', {
   bekleyenDosyalar: () => ipcRenderer.invoke('sagg:bekleyen-dosyalar'),
   /** Uygulama açıkken yeni bir .aku dosyası açıldığında haber verir. */
   dosyaGelince: (geriCagri) => ipcRenderer.on('sagg:dosya-var', () => geriCagri()),
+  /**
+   * Rapor PDF'inin dijital kopyasını doğrulama sunucusuna yükler. `baytlar`
+   * verilmezse son kaydedilen PDF yüklenir. Yanıt durumu: 'yuklendi' |
+   * 'giris-gerekli' | 'hata'.
+   */
+  raporDogrula: (istek) => ipcRenderer.invoke('sagg:rapor-dogrula', istek),
+  /** Akustik hesabıyla doğrulama oturumu açar (anahtar ana süreçte kalır). */
+  dogrulamaGiris: (email, sifre) => ipcRenderer.invoke('sagg:dogrulama-giris', { email, sifre }),
+  /** Menüdeki "Raporu PDF olarak kaydet…" (Ctrl/Cmd+P) seçildiğinde. */
+  pdfIstegi: (geriCagri) => ipcRenderer.on('sagg:pdf-iste', () => geriCagri()),
 });

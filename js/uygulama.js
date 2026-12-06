@@ -9,12 +9,13 @@ import * as YK from './cekirdek/katmanli-eleman.js';
 import { DUVARLAR, DOSEMELER, SIVALAR, bul as malzemeBul } from './veri/malzemeler.js';
 import { odaSVG, cepheSVG } from './arayuz/oda-cizimi.js';
 import { icindekileriDoldur } from './arayuz/sayfa-numaralari.js';
-import { oturumBandiniBaslat, demoMu, ILETISIM_EPOSTA } from './arayuz/oturum-bandi.js';
+import { oturumBandiniBaslat, demoMu, oturumAcikMi, ILETISIM_EPOSTA } from './arayuz/oturum-bandi.js';
 import { v3ProjeyiDonustur, v3SemasiMi } from './veri/v3-donusturucu.js';
 import * as FAV from './veri/favoriler.js';
 import * as HAZIR from './veri/hazir-gorseller.js';
 import * as SP from './veri/son-projeler.js';
 import * as AKU from './veri/aku-bicimi.js';
+import * as RD from './veri/rapor-dogrulama.js';
 import { programSurumu } from './veri/lisans.js';
 import { favoriTaslaginiAyarla, favoriTaslaginiOku, favoriTaslaginiTemizle } from './arayuz/katman-editor.js';
 import * as D from './durum.js';
@@ -843,18 +844,134 @@ async function raporuPdfeAktar() {
     return;
   }
 
+  // Doğrulama kodu: rapor yüklenmiş ve sonra değişmişse yeni kod verilir;
+  // QR'ın doğru kodu taşıması için rapor yeniden çizilir.
+  if (!String(durum.proje.akustikUzman || '').trim() && !confirm(
+    'Proje künyesinde Akustik Uzmanı adı boş. Doğrulama sayfasındaki etikette uzman adı '
+    + 'görünmeyecek.\n\nYine de devam edilsin mi?')) return;
+  const { yeni } = RD.disaAktarimaHazirla(durum);
+  if (yeni || etkinSekme !== 'rapor') { etkinSekme = 'rapor'; ciz(); }
+
   const kopru = window.saggMasaustu;
   if (kopru?.pdfeAktar) {
     try {
-      await kopru.pdfeAktar(raporDosyaAdi());
-      // Kaydedilen dosya ana süreçte Dosya Gezgini'nde gösterilir; ayrıca
-      // bir bildirim penceresi açmaya gerek yok.
+      const sonuc = await kopru.pdfeAktar(raporDosyaAdi());
+      // Kaydedilen dosya ana süreçte Dosya Gezgini'nde gösterilir. Ardından
+      // dijital kopya doğrulama sunucusuna yüklenir.
+      if (sonuc?.durum === 'kaydedildi' && kopru.raporDogrula) await dogrulamaKopyasiniYukle();
       return;
     } catch {
       // Köprü beklenmedik biçimde düşerse tarayıcı yoluna geri dönülür.
     }
   }
   window.print();
+  // Tarayıcı PDF'i sayfaya geri vermez: kullanıcı kaydettiği dosyayı seçer.
+  if (webdenYuklenebilir() && confirm(
+    'Raporu PDF olarak kaydettiyseniz, QR kodun açacağı doğrulama sayfası için dijital '
+    + 'kopyasını şimdi yükleyin.\n\n"Tamam" deyip kaydettiğiniz PDF dosyasını seçin.')) {
+    $('#rapor-pdf-yukle')?.click();
+  }
+}
+
+/* ── Rapor doğrulama: dijital kopyayı yükleme ──────────────────────── */
+
+/**
+ * Web sürümünde yükleme ancak giriş kapısının arkasında (akustik.saggplus.com,
+ * açık oturumla) olur: yükleme ucu aynı adrestedir ve oturum çereziyle
+ * kimlik doğrular. GitHub Pages kopyasında oturum yoktur.
+ */
+function webdenYuklenebilir() {
+  return oturumAcikMi();
+}
+
+/**
+ * PDF'in dijital kopyasını doğrulama koduna yükler.
+ * @param {Uint8Array|null} baytlar Yoksa (masaüstü) son kaydedilen PDF
+ */
+async function dogrulamaKopyasiniYukle(baytlar = null) {
+  if (demoMu()) { alert('Demo sürümünde rapor doğrulamaya yüklenemez.'); return; }
+  RD.dogrulamaHazirla(durum);
+  const meta = RD.yuklemeKunyesi(durum, programSurumu());
+  const kopru = window.saggMasaustu;
+
+  let sonuc;
+  if (kopru?.raporDogrula) {
+    sonuc = await kopru.raporDogrula({ meta, baytlar });
+    if (sonuc?.durum === 'giris-gerekli') {
+      if (!(await masaustuDogrulamaGirisi())) {
+        alert('Doğrulama kopyası yüklenmedi. Rapor sekmesindeki "PDF\'i doğrulamaya yükle…" '
+          + 'düğmesiyle daha sonra yükleyebilirsiniz.');
+        return;
+      }
+      sonuc = await kopru.raporDogrula({ meta, baytlar });
+    }
+  } else if (webdenYuklenebilir()) {
+    if (!baytlar) return;
+    const form = new FormData();
+    form.append('pdf', new Blob([baytlar], { type: 'application/pdf' }), `${meta.kod}.pdf`);
+    for (const [k, v] of Object.entries(meta)) form.append(k, v);
+    try {
+      const yanit = await fetch(RD.YUKLEME_YOLU, { method: 'POST', body: form, credentials: 'same-origin' });
+      const j = await yanit.json().catch(() => ({}));
+      sonuc = yanit.ok ? { durum: 'yuklendi', yuklendi: j.yuklendi } : { durum: 'hata', mesaj: j.error || `Yükleme başarısız (${yanit.status}).` };
+    } catch {
+      sonuc = { durum: 'hata', mesaj: 'Doğrulama sunucusuna ulaşılamadı.' };
+    }
+  } else {
+    alert('Raporun dijital kopyası yalnızca akustik.saggplus.com adresinde giriş yapılmışken '
+      + 'ya da masaüstü uygulamasından yüklenebilir.');
+    return;
+  }
+
+  if (sonuc?.durum === 'yuklendi') {
+    durum.dogrulama.yuklendi = sonuc.yuklendi || new Date().toISOString();
+    durum.dogrulama.ozet = RD.icerikOzeti(durum);
+    ciz();
+    alert(`Raporun dijital kopyası doğrulama sistemine yüklendi.\n\nQR kod şu adresi açar:\n${RD.dogrulamaAdresi(meta.kod)}`);
+  } else {
+    alert(`Doğrulama kopyası yüklenemedi.\n\n${sonuc?.mesaj || 'Bilinmeyen hata.'}`);
+  }
+}
+
+/**
+ * Masaüstünde akustik hesabıyla doğrulama oturumu açar (yalnızca ilk
+ * yüklemede ya da oturum süresi dolunca). Electron'da prompt() olmadığı için
+ * küçük bir form penceresi kullanılır.
+ */
+function masaustuDogrulamaGirisi() {
+  return new Promise((coz) => {
+    const p = document.createElement('dialog');
+    p.className = 'giris-penceresi';
+    p.innerHTML = `
+      <form method="dialog">
+        <h3>Doğrulama hesabı</h3>
+        <p>Raporun dijital kopyasını QR doğrulama sistemine yüklemek için
+           akustik.saggplus.com hesabınızla bir kez giriş yapın.</p>
+        <label>E-posta<input name="email" type="email" required autocomplete="username"></label>
+        <label>Şifre<input name="sifre" type="password" required autocomplete="current-password"></label>
+        <p class="giris-hata" hidden></p>
+        <div class="giris-dugmeler">
+          <button type="button" class="dugme acik" value="iptal">Vazgeç</button>
+          <button type="submit" class="dugme">Giriş yap ve yükle</button>
+        </div>
+      </form>`;
+    document.body.appendChild(p);
+    const form = p.querySelector('form');
+    const hata = p.querySelector('.giris-hata');
+    const kapat = (sonuc) => { p.close(); p.remove(); coz(sonuc); };
+    p.querySelector('[value="iptal"]').addEventListener('click', () => kapat(false));
+    p.addEventListener('cancel', () => kapat(false));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const veri = new FormData(form);
+      hata.hidden = true;
+      const sonuc = await window.saggMasaustu.dogrulamaGiris(veri.get('email'), veri.get('sifre'));
+      if (sonuc?.durum === 'tamam') { kapat(true); return; }
+      hata.textContent = sonuc?.mesaj || 'Giriş yapılamadı.';
+      hata.hidden = false;
+    });
+    p.showModal();
+  });
 }
 
 /* ── Kenar çubuğu ───────────────────────────────────────────────────── */
@@ -1029,6 +1146,10 @@ function olaylariBagla() {
       const dosya = el.files[0];
       dosya.arrayBuffer().then((b) => projeDosyasiniAc(b, dosya.name));
       el.value = '';
+    } else if (el.id === 'rapor-pdf-yukle' && el.files?.[0]) {
+      const dosya = el.files[0];
+      el.value = '';
+      dosya.arrayBuffer().then((b) => dogrulamaKopyasiniYukle(new Uint8Array(b)));
     } else if (el.id === 'bina-resmi' && el.files?.[0]) {
       binaResminiOku(el.files[0]);
       el.value = '';
@@ -1306,6 +1427,7 @@ SP.yukle().then(async () => {
  */
 async function masaustuDosyalariniBagla() {
   const kopru = window.saggMasaustu;
+  kopru?.pdfIstegi?.(() => raporuPdfeAktar());
   if (!kopru?.bekleyenDosyalar) return;
   const cek = async () => {
     for (const d of await kopru.bekleyenDosyalar().catch(() => [])) {

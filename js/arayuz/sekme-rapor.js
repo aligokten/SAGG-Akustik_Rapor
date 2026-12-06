@@ -25,21 +25,64 @@ import { SINIFLAR, EK2_TABLO_2_2 } from '../veri/yonetmelik.js';
 import { belgeVerisi } from '../cekirdek/performans-belgesi.js';
 import { onBolumGruplari, icindekilerSayfasi } from './rapor-onbolum-sayfalari.js';
 import { kapakSayfasi, arkaKapakSayfasi } from './rapor-kapak.js';
+import * as RD from '../veri/rapor-dogrulama.js';
 
 const dolguBul = (id) => bul(YALITIM_LEVHALARI, id);
 
 export function ciz(durum, s) {
-  const p = durum.proje;
+  RD.dogrulamaHazirla(durum);
   const sayfalar = raporSayfalari(durum, s);
 
   return `
   <div class="yazdirma-gizle" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
     <button class="dugme" data-eylem="pdfe-aktar">Raporu PDF'e aktar</button>
     <button class="dugme acik" data-eylem="excel-indir">Sınır değer tablosunu Excel'e aktar</button>
-    <span class="soluk" style="align-self:center;font-size:12.5px">Windows uygulamasında PDF doğrudan kaydedilir; tarayıcıda hedef olarak "PDF olarak kaydet" seçilir.</span>
+    <span class="soluk" style="align-self:center;font-size:12.5px">Masaüstü uygulamasında PDF doğrudan kaydedilir; tarayıcıda hedef olarak "PDF olarak kaydet" seçilir.</span>
   </div>
+  ${dogrulamaCubugu(durum)}
+  ${dogrulamaAltbilgiSablonu(durum.dogrulama)}
 
   ${sayfalar.map((x) => x.html).join('')}`;
+}
+
+/**
+ * Rapor sekmesinin üstündeki doğrulama çubuğu (yalnızca ekranda): kod,
+ * dijital kopyanın durumu ve elle yükleme.
+ */
+function dogrulamaCubugu(durum) {
+  const d = durum.dogrulama;
+  const adres = RD.dogrulamaAdresi(d.kod);
+  const yuklendi = d.yuklendi
+    ? `<span class="rozet uygun">Dijital kopya yüklendi · ${kacis(new Date(d.yuklendi).toLocaleString('tr-TR'))}</span>`
+    : '<span class="rozet notr">Dijital kopya henüz yüklenmedi</span>';
+  return `
+  <div class="yazdirma-gizle dogrulama-cubugu">
+    <div>
+      <b>Belge doğrulama</b> · kod <code>${kacis(d.kod)}</code> ${yuklendi}
+      <div class="soluk" style="font-size:12px;margin-top:3px">
+        Kapak ve sayfa altlarındaki QR kod <a href="${kacis(adres)}" target="_blank" rel="noopener">${kacis(adres)}</a>
+        adresini açar. PDF kaydedildikten sonra dijital kopyası bu adrese yüklenir.
+      </div>
+    </div>
+    <label class="dugme acik kucuk" for="rapor-pdf-yukle" title="Kaydettiğiniz rapor PDF'ini doğrulama sunucusuna yükleyin">PDF'i doğrulamaya yükle…</label>
+    <input type="file" id="rapor-pdf-yukle" accept="application/pdf,.pdf" hidden>
+  </div>`;
+}
+
+/**
+ * Sayfa alt bilgisindeki küçük QR. Her kâğıda arayuz/sayfa-numaralari.js
+ * tarafından kopyalanır (kâğıt sınırları ancak ölçülerek bilinir).
+ */
+function dogrulamaAltbilgiSablonu(d) {
+  return `<template class="dogrulama-altbilgi">
+    <div class="sayfa-qr">
+      ${RD.qrSvg(RD.dogrulamaAdresi(d.kod))}
+      <div class="sayfa-qr-metin">
+        <b>Belge doğrulama</b> · ${kacis(d.kod)}<br>
+        ${kacis(RD.DOGRULAMA_KISA)}${kacis(d.kod)}
+      </div>
+    </div>
+  </template>`;
 }
 
 /**
@@ -85,7 +128,7 @@ export function raporSayfalari(durum, s) {
    * ama sayfa sayımına girerler, bu yüzden içindekiler kapaktan sonrasını
    * doğru numaralar.
    */
-  ekle('kapak', kapakSayfasi(p), { hazir: true, ekSinif: 'kapak-sayfa' });
+  ekle('kapak', kapakSayfasi(p, durum.dogrulama), { hazir: true, ekSinif: 'kapak-sayfa' });
 
   if (numarali.length) {
     ekle('icindekiler', icindekilerSayfasi(

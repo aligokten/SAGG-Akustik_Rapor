@@ -638,6 +638,40 @@ Kapak ve arka kapak antet, altbilgi ve lisans künyesi taşımaz ve içindekiler
 listelenmez; ama sayfa sayımına girerler, bu yüzden içindekilerin numaraları kapaktan
 sonrasını doğru sayar.
 
+## Rapor doğrulama (QR kod)
+
+Rapor PDF'inin gerçekliği QR kodla doğrulanır.
+
+- **Doğrulama kodu:** Her rapora tahmin edilemez bir kod verilir (ör. `7KQ2-M9XA-3FHT`;
+  karıştırılabilecek 0/O, 1/I/L ve U kullanılmaz). QR kod şu adresi açar:
+  `https://akustik.saggplus.com/dogrula/<kod>`.
+- **Yerleşim:** Kapağın sağ altında ~27 mm'lik QR, kod ve kısa adres. Kapaklar dışındaki
+  her kâğıdın alt bilgisinde sol köşede ~13 mm'lik QR ve kod (sağ köşede sayfa numarası). Alt
+  bilgi şeridi QR varken 26 px'ten 56 px'e büyür; sayfalama buna göre ölçülür
+  (`js/arayuz/sayfa-numaralari.js`).
+- **Dijital kopya:** PDF kaydedildikten sonra dijital kopyası koda yüklenir.
+  - Masaüstü (Windows/macOS): **Raporu PDF'e aktar** (ya da menüden Ctrl/Cmd+P) kaydettikten
+    sonra kendiliğinden yükler. İlk seferde akustik.saggplus.com hesabıyla bir kez giriş
+    istenir; oturum işletim sisteminin anahtar zinciriyle şifrelenerek saklanır.
+  - Web (akustik.saggplus.com): yazdırma penceresinde PDF kaydedildikten sonra dosya seçilip
+    yüklenir. GitHub Pages kopyasında oturum olmadığından yükleme yapılamaz.
+  - Rapor sekmesindeki **Belge doğrulama** çubuğu kodu, yükleme durumunu ve elle yükleme
+    düğmesini gösterir.
+- **Kodun ömrü:** Rapor değişmedikçe aynı kod kullanılır. Kopyası yüklenmiş bir rapor
+  değişirse sonraki PDF yeni kod alır; yüklenmiş belge sessizce başka içerikle değişmez.
+- **Doğrulama sayfası:** QR'ı okutan kişi raporun her sayfasını şu etiketle görür:
+  *"Bu akustik hesap raporu [tarih] tarihinde SAGG AKUSTİK HESAP PROGRAMI © kullanılarak
+  Akustik Uzmanı [ad soyad] tarafından hazırlanmıştır."* Tarih proje künyesindeki rapor
+  tarihi, ad **Akustik Uzmanı** alanıdır. Sayfada ayrıca proje, rapor kodu, yüklenme zamanı,
+  PDF'in SHA-256 özeti ve orijinal PDF'i indirme düğmesi bulunur. Kayıtlı olmayan kod
+  "Belge doğrulanamadı", yönetimce iptal edilen rapor "iptal edilmiştir" der.
+- **Kurallar (sunucu):** Yalnızca etkin, demo olmayan hesaplar yükleyebilir. Bir kod ilk
+  yükleyenindir; başka hesap aynı koda yükleyemez. PDF en çok 40 MB.
+
+QR kodlayıcı programın içindedir (`js/vendor/qrcode-generator.js`, MIT); QR üretmek için
+internet gerekmez. Sunucu tarafı (yükleme, doğrulama sayfası, yönetim listesi) saggplus.com
+deposundadır. Kod: `js/veri/rapor-dogrulama.js`.
+
 ## Proje dosyası: `.aku`
 
 Projeler programa özel **`.aku`** dosyası olarak kaydedilir (**Projeyi indir**) ve açılır

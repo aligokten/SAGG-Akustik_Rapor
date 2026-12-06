@@ -17,12 +17,15 @@
  * birebir aynı olur.
  */
 
-import { app, BrowserWindow, Menu, dialog, shell, protocol, net, ipcMain } from 'electron';
+import { app, BrowserWindow, Menu, dialog, shell, protocol, net, ipcMain, safeStorage } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { guncellemeyiBaslat, guncellemeyiElleDenetle } from './guncelleyici.js';
-import { guvenliYol, menuSablonu, akuYollari, BAGLANTILAR, PENCERE_ZEMINI, YAZDIRMA_ZEMINI } from './yardimcilar.js';
+import {
+  guvenliYol, menuSablonu, akuYollari, oturumGecerli, BAGLANTILAR, PENCERE_ZEMINI, YAZDIRMA_ZEMINI,
+  DOGRULAMA_SUNUCUSU,
+} from './yardimcilar.js';
 
 const buDosya = path.dirname(fileURLToPath(import.meta.url));
 /** Web uygulamasının kökü (index.html'in bulunduğu dizin). */
@@ -75,6 +78,8 @@ function kur() {
     ipcMain.handle('sagg:pdfe-aktar', (olay, dosyaAdi) =>
       pdfeAktar(BrowserWindow.fromWebContents(olay.sender), dosyaAdi));
     ipcMain.handle('sagg:bekleyen-dosyalar', () => bekleyenDosyalariVer());
+    ipcMain.handle('sagg:rapor-dogrula', (_olay, istek) => raporuDogrulamayaYukle(istek));
+    ipcMain.handle('sagg:dogrulama-giris', (_olay, bilgi) => dogrulamaGirisi(bilgi));
     const pencere = pencereAc();
     menuKur(pencere);
     guncellemeyiBaslat(pencere);
@@ -121,6 +126,97 @@ async function bekleyenDosyalariVer() {
     }
   }
   return sonuc;
+}
+
+/* ── Rapor doğrulama: dijital kopyanın yüklenmesi ───────────────────── */
+
+/**
+ * Son kaydedilen rapor PDF'i. Arayüz PDF'i ayrıca okumaz; "kaydedildi"
+ * yanıtından sonra yükleme istendiğinde bu baytlar gönderilir.
+ */
+let sonPdf = null;
+
+const sunucu = () => process.env.SAGG_DOGRULAMA_SUNUCUSU || DOGRULAMA_SUNUCUSU;
+const oturumDosyasi = () => path.join(app.getPath('userData'), 'dogrulama-oturumu.json');
+
+/**
+ * Doğrulama oturumu (akustik hesabının imzalı oturum anahtarı) diskte
+ * işletim sisteminin anahtar zinciriyle şifrelenerek saklanır (safeStorage:
+ * Windows DPAPI, macOS Keychain). Şifreleme yoksa düz yazılmaz; oturum
+ * yalnızca bellekte tutulur ve uygulama kapanınca yeniden giriş istenir.
+ */
+let bellekOturumu = null;
+
+async function oturumOku() {
+  if (bellekOturumu) return bellekOturumu;
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    const ham = await fs.readFile(oturumDosyasi());
+    bellekOturumu = JSON.parse(safeStorage.decryptString(ham));
+    return bellekOturumu;
+  } catch {
+    return null;
+  }
+}
+
+async function oturumYaz(oturum) {
+  bellekOturumu = oturum;
+  try {
+    if (!oturum) { await fs.rm(oturumDosyasi(), { force: true }); return; }
+    if (!safeStorage.isEncryptionAvailable()) return;
+    await fs.writeFile(oturumDosyasi(), safeStorage.encryptString(JSON.stringify(oturum)));
+  } catch { /* oturum bellekte kalır */ }
+}
+
+async function dogrulamaGirisi({ email, sifre } = {}) {
+  try {
+    const yanit = await fetch(`${sunucu()}/api/akustik/giris`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sagg-Istemci': 'masaustu' },
+      body: JSON.stringify({ email: String(email || ''), password: String(sifre || '') }),
+    });
+    const sonuc = await yanit.json().catch(() => ({}));
+    if (!yanit.ok || !sonuc.token) {
+      return { durum: 'hata', mesaj: sonuc.error || `Giriş yapılamadı (${yanit.status}).` };
+    }
+    await oturumYaz({
+      email: String(email).trim(),
+      token: sonuc.token,
+      bitis: Date.now() + Number(sonuc.maxAgeSeconds || 0) * 1000,
+    });
+    return { durum: 'tamam', tur: sonuc.kind };
+  } catch (hata) {
+    return { durum: 'hata', mesaj: `Doğrulama sunucusuna ulaşılamadı: ${hata?.message || hata}` };
+  }
+}
+
+/**
+ * Raporun dijital kopyasını doğrulama koduna yükler.
+ * @param {{meta:Object, baytlar?:Uint8Array}} istek baytlar yoksa son kaydedilen PDF
+ */
+async function raporuDogrulamayaYukle({ meta = {}, baytlar = null } = {}) {
+  const pdf = baytlar ? Buffer.from(baytlar) : sonPdf;
+  if (!pdf) return { durum: 'hata', mesaj: 'Yüklenecek PDF bulunamadı. Raporu önce PDF olarak kaydedin.' };
+
+  const oturum = await oturumOku();
+  if (!oturumGecerli(oturum)) return { durum: 'giris-gerekli' };
+
+  const form = new FormData();
+  form.append('pdf', new Blob([pdf], { type: 'application/pdf' }), `${meta.kod || 'rapor'}.pdf`);
+  for (const [k, v] of Object.entries(meta)) form.append(k, String(v ?? ''));
+  try {
+    const yanit = await fetch(`${sunucu()}/api/akustik/rapor`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${oturum.token}` },
+      body: form,
+    });
+    const sonuc = await yanit.json().catch(() => ({}));
+    if (yanit.status === 401) { await oturumYaz(null); return { durum: 'giris-gerekli' }; }
+    if (!yanit.ok) return { durum: 'hata', mesaj: sonuc.error || `Yükleme başarısız (${yanit.status}).` };
+    return { durum: 'yuklendi', adres: `${sunucu()}${sonuc.adres}`, yuklendi: sonuc.yuklendi, hesap: oturum.email };
+  } catch (hata) {
+    return { durum: 'hata', mesaj: `Doğrulama sunucusuna ulaşılamadı: ${hata?.message || hata}` };
+  }
 }
 
 function protokolBagla() {
@@ -216,6 +312,7 @@ async function pdfeAktar(pencere, dosyaAdi) {
       printBackground: true,
     });
     await fs.writeFile(secim.filePath, veri);
+    sonPdf = veri;   // doğrulama kopyası olarak yüklenecek
     shell.showItemInFolder(secim.filePath);
     return { durum: 'kaydedildi', yol: secim.filePath };
   } catch (hata) {
@@ -238,7 +335,10 @@ function menuKur(pencere) {
   // burada yalnızca davranışlar bağlanır. Böylece hangi girdilerin bulunduğu
   // (ve bulunmadığı) testlerle sabitlenebiliyor.
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuSablonu({
-    pdf: () => pdfeAktar(pencere),
+    // Menü PDF'i doğrudan yazmaz; arayüzdeki akışı başlatır (rapor sekmesine
+    // geçer, doğrulama kodunu hazırlar, kaydettikten sonra dijital kopyayı
+    // yükler). Böylece düğme ile menü aynı sonucu verir.
+    pdf: () => pencere.webContents.send('sagg:pdf-iste'),
     guncelleme: () => guncellemeyiElleDenetle(pencere),
     web: () => shell.openExternal(BAGLANTILAR.web),
     site: () => shell.openExternal(BAGLANTILAR.site),

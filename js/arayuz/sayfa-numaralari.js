@@ -28,6 +28,15 @@ export const A4_YAZILABILIR_YUKSEKLIK = (297 - 20) / 25.4 * 96;  // ≈ 1047,1 p
 const NUMARA_SERIDI = 26;
 
 /**
+ * Doğrulama QR'ı varken alt şerit büyür: QR ~13 mm (≈49 px) ve iki satır
+ * metin taşır. Şerit sayfalamaya girdiği için içerik buna göre sayfalanır.
+ */
+const QR_SERIDI = 56;
+
+/** Ölçüm turunda geçerli şerit yüksekliği (QR şablonu varsa büyük). */
+let serit = NUMARA_SERIDI;
+
+/**
  * `@media print` bloklarını geçici olarak açar ve `geri()` döndürür.
  *
  * Başka bir kaynaktan gelen (cross-origin) biçem sayfasında `cssRules`
@@ -137,7 +146,7 @@ function sayfaBilgisi(bolum) {
 
     const sayfaSonu = (Math.floor(ust / A4_YAZILABILIR_YUKSEKLIK) + 1) * A4_YAZILABILIR_YUKSEKLIK;
     // İçeriğin girebileceği son nokta: sayfa sonu eksi numara şeridi.
-    const dolumSonu = sayfaSonu - NUMARA_SERIDI;
+    const dolumSonu = sayfaSonu - serit;
     const birim = taban - ust;
     const bolunemez = a.bolunmez || (a.sonrakiyle && birim <= A4_YAZILABILIR_YUKSEKLIK);
 
@@ -158,7 +167,7 @@ export const NUMARASIZ = new Set(['kapak', 'arkaKapak']);
 
 /** Önceki turdan kalan dolgu ve numaraları siler (ölçüm bunlarsız yapılmalı). */
 function izleriSil(kok) {
-  for (const el of kok.querySelectorAll('.sayfa-dolgu, .sayfa-no')) el.remove();
+  for (const el of kok.querySelectorAll('.sayfa-dolgu, .sayfa-no, .sayfa-qr-yer')) el.remove();
 }
 
 /**
@@ -174,7 +183,7 @@ function izleriSil(kok) {
  * sayfalama değişmez — ve DOM konumu ile basılı konum birebir örtüşür.
  * Numaralar artık sayfa yüksekliğinin katlarına konabilir.
  */
-function numaralariYerlestir(bolum, ilkSayfa, bilgi) {
+function numaralariYerlestir(bolum, ilkSayfa, bilgi, qrSablonu = null) {
   for (const k of bilgi.kaydirmalar) {
     const dolgu = document.createElement('div');
     dolgu.className = 'sayfa-dolgu';
@@ -188,8 +197,17 @@ function numaralariYerlestir(bolum, ilkSayfa, bilgi) {
     const el = document.createElement('div');
     el.className = 'sayfa-no';
     el.textContent = String(ilkSayfa + i - 1);
-    el.style.top = `${Math.round(i * A4_YAZILABILIR_YUKSEKLIK - NUMARA_SERIDI + 8)}px`;
+    el.style.top = `${Math.round(i * A4_YAZILABILIR_YUKSEKLIK - serit + (serit - 12) / 2)}px`;
     bolum.appendChild(el);
+
+    // Doğrulama QR'ı: aynı kâğıdın alt bilgisinin sol köşesine.
+    if (qrSablonu) {
+      const qr = document.createElement('div');
+      qr.className = 'sayfa-qr-yer';
+      qr.style.top = `${Math.round(i * A4_YAZILABILIR_YUKSEKLIK - serit + 3)}px`;
+      qr.appendChild(qrSablonu.content.cloneNode(true));
+      bolum.appendChild(qr);
+    }
   }
 }
 
@@ -215,6 +233,9 @@ function olc(kok) {
   kapsayici.style.width = `${A4_YAZILABILIR_GENISLIK}px`;
   kapsayici.style.maxWidth = `${A4_YAZILABILIR_GENISLIK}px`;
 
+  const qrSablonu = kok.querySelector('template.dogrulama-altbilgi');
+  serit = qrSablonu ? QR_SERIDI : NUMARA_SERIDI;
+
   const sayfalar = new Map();
   try {
     // Ölçüm önceki turun dolgularından arınmış düzende yapılmalı.
@@ -223,7 +244,7 @@ function olc(kok) {
     for (const b of bolumler) {
       sayfalar.set(b.dataset.bolumId, imlec);
       const bilgi = sayfaBilgisi(b);
-      numaralariYerlestir(b, imlec, bilgi);
+      numaralariYerlestir(b, imlec, bilgi, qrSablonu);
       imlec += bilgi.kagit;
     }
   } finally {

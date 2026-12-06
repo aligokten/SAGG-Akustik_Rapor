@@ -64,6 +64,20 @@ export function yuzde(ilerleme) {
 }
 
 /**
+ * Rapor doğrulama sunucusu (QR'ın açtığı adresin sahibi). Test için
+ * SAGG_DOGRULAMA_SUNUCUSU ortam değişkeniyle değiştirilebilir.
+ */
+export const DOGRULAMA_SUNUCUSU = 'https://akustik.saggplus.com';
+
+/**
+ * Kayıtlı doğrulama oturumu hâlâ kullanılabilir mi? Bitişe 5 dakikadan az
+ * kalmışsa yeniden giriş istenir (yükleme yarıda düşmesin).
+ */
+export function oturumGecerli(oturum, simdi = Date.now()) {
+  return !!oturum?.token && Number(oturum.bitis) - simdi > 5 * 60 * 1000;
+}
+
+/**
  * Komut satırı argümanlarından .aku proje dosyalarının yollarını ayıklar.
  * Windows'ta dosyaya çift tıklanınca yol argüman olarak gelir; Electron'un
  * kendi bayrakları (--…) ve uygulama yolu elenir.

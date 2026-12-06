@@ -11,6 +11,7 @@
 
 import { kacis } from './ortak.js';
 import { LISANS, programSurumu } from '../veri/lisans.js';
+import * as RD from '../veri/rapor-dogrulama.js';
 
 /** Kapak ve arka kapakta yinelenen çerçeve (filigran, kenar çizgileri, künye). */
 function cerceve(yanEtiket, ic) {
@@ -78,14 +79,33 @@ function kunyeSatirlari(p) {
     </div>`).join('')}</div>`;
 }
 
+/**
+ * Kapaktaki doğrulama bloğu: QR kod (~27 mm) ve kodun okunur yazımı.
+ * QR, raporun dijital kopyasının bulunduğu doğrulama sayfasını açar.
+ */
+function dogrulamaBlogu(d) {
+  if (!d?.kod) return '';
+  return `
+  <div class="kapak-dogrulama">
+    <div class="kapak-dogrulama-metin">
+      <div class="kapak-dogrulama-baslik">Belge Doğrulama</div>
+      <div>Raporun dijital kopyasını görüntülemek ve gerçekliğini<br>doğrulamak için QR kodu okutun.</div>
+      <div class="kapak-dogrulama-kod">${kacis(d.kod)}</div>
+      <div>${kacis(RD.DOGRULAMA_KISA)}${kacis(d.kod)}</div>
+    </div>
+    ${RD.qrSvg(RD.dogrulamaAdresi(d.kod), { sinif: 'kapak-qr' })}
+  </div>`;
+}
+
 /** Ön kapak sayfası. */
-export function kapakSayfasi(p) {
+export function kapakSayfasi(p, dogrulama = null) {
   return cerceve('MİMARİ AKUSTİK RAPOR', `
     ${marka()}
     <h1 class="kapak-baslik">Mimari<br>Akustik<br>Rapor</h1>
     ${surumSatiri()}
     ${kunyeSatirlari(p)}
     <div class="kapak-imza"><span>{e-imza</span><span>e-imza}</span></div>
+    ${dogrulamaBlogu(dogrulama)}
   `);
 }
 
