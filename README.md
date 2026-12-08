@@ -643,6 +643,56 @@ Kapak ve arka kapak antet, altbilgi ve lisans künyesi taşımaz ve içindekiler
 listelenmez; ama sayfa sayımına girerler, bu yüzden içindekilerin numaraları kapaktan
 sonrasını doğru sayar.
 
+## Mimari plan: DXF'ten mahal tespiti ve etiketleme
+
+**Mimari plan** sekmesi, mimari projeyi programın içinde açar. AutoCAD'de mahalleri
+işaretleyip görsel dışa aktarmaya gerek kalmaz: program duvarları, mahalleri ve ölçüleri
+çizimden bulur; kullanıcı yalnızca hangi mahaller arasında hesap yapılacağını işaretler.
+
+**Akış**
+
+1. AutoCAD'de **Farklı Kaydet → AutoCAD DXF**; dosya sekmeden yüklenir. Çizim programın
+   içinde okunur, internete gönderilmez ve değiştirilmez. (DWG kapalı bir biçimdir, okunmaz.)
+2. Katman rolleri adlardan tahmin edilir (**Duvar**, **Kapı**, **Pencere**, Diğer, Gizle);
+   **Katmanlar** listesinden değiştirilebilir. Çizim birimi `$INSUNITS`'ten, yoksa yazı
+   yüksekliklerinden tahmin edilir ve seçilebilir.
+3. Mahaller renkli gösterilir; adları plandaki yazılardan gelir, alan ve iç ölçüleri
+   çizimden hesaplanır (planda ölçü verilmemiş olsa da).
+4. Etiketleme: bir mahale tıklayıp **DD** (cephe) ya da **DOS** (döşeme); iki mahale
+   (önce kaynak, sonra alıcı) tıklayıp **ID** (ayırıcı eleman). Hesap kaydı sıradaki adla
+   (ID1, ID2, DD1, DOS1 …) ve plandan gelen ölçülerle açılır:
+
+   | Etiket | Kayıt | Plandan yazılanlar |
+   |---|---|---|
+   | **ID** | Ayırıcı eleman | S = ortak duvar uzunluğu × net kat yüksekliği; V = alıcı mahal hacmi; mahal adları; yan elemanların birleşim uzunlukları; mekân türleri (konutta, addan tahmin) |
+   | **DD** | Cephe | V; cephe duvar alanı = cephe uzunluğu × yükseklik − pencereler; pencereler (en plandan, boy ayardan); köşe / orta konumu |
+   | **DOS** | Darbe sesi | V ve mahal ölçüleri |
+
+5. Sonrasında eleman nitelikleri (katmanlar, malzemeler) ilgili hesap sekmesinde seçilir.
+6. **Görünümü rapora ekle**, ekrandaki planı etiketleriyle birlikte rapor ön bölümünün kat
+   planı görsellerine ekler.
+
+**Tespit yöntemi** (`js/cekirdek/plan-analiz.js`): duvar, kapı ve pencere katmanlarındaki
+çizgiler ince bir ızgaraya (2–5 cm) engel olarak basılır; ızgaranın kenarından taşırma
+"dışarısı"nı, kalan kapalı bölgeler mahal adaylarını verir. Duvarın iki yüzü arasındaki ince
+şeritler ve küçük artıklar elenir. Kapı boşlukları, karşılıklı duran iki duvar ucu arasında
+kendiliğinden kapatılır; açık çizilmiş kapı kanadının süpürdüğü bölge mahaline geri katılır.
+Ortak duvar ve cephe uzunlukları, mahal sınırından duvarın içine atılan ışınlardan bulunur
+(ışın başka mahale varırsa ortak duvar, dışarıya varırsa cephe). Vektörel yüz bulma yerine
+ızgara seçildi: tam birleşmeyen köşeler ve üst üste binen çizgiler ızgarada sorun çıkarmaz.
+
+**Elle düzeltme:** Program bir açıklığı kapatamadıysa **Kapatma çizgisi çiz** ile iki noktaya
+tıklanır; mahal adı seçim panelinden değiştirilir. Etiketler mahali içindeki bir noktayla
+hatırlar, katman rolleri değişip mahaller yeniden numaralansa da yerinde kalır.
+
+**Sınırlar:** Yalnızca metin (ASCII) DXF. Eğik duvarlarda uzunluklar ızgara boyunca ölçülür
+(yaklaşık). Pencere yüksekliği ve kat yüksekliği plandan okunamaz, ayardan gelir. Çok geniş
+paftalarda ızgara kabalaşır (150 × 90 m'de ~4 cm). Çizim, proje verisinden ayrı bir depoda
+(IndexedDB) tutulur ve `.aku` dosyasına eklenir.
+
+Kod: `js/cekirdek/dxf-oku.js`, `js/cekirdek/plan-analiz.js`, `js/cekirdek/plan-etiket.js`,
+`js/arayuz/sekme-plan.js`, `js/veri/plan-deposu.js`.
+
 ## Rapor doğrulama (QR kod)
 
 Rapor PDF'inin gerçekliği QR kodla doğrulanır.

@@ -22,6 +22,9 @@ import * as D from './durum.js';
 import { projeyiHesapla } from './hesap.js';
 import * as sekmeBaslangic from './arayuz/sekme-baslangic.js';
 import * as sekmePanel from './arayuz/sekme-panel.js';
+import * as sekmePlan from './arayuz/sekme-plan.js';
+import * as PD from './veri/plan-deposu.js';
+import { DxfHatasi } from './cekirdek/dxf-oku.js';
 import * as sekmeProje from './arayuz/sekme-proje.js';
 import * as sekmeOnBolum from './arayuz/sekme-onbolum.js';
 import * as sekmeAyirici from './arayuz/sekme-ayirici.js';
@@ -73,7 +76,10 @@ const SEKMELER = [
     baslik: 'Rapor ön bölümü', yol: 'Giriş, çevresel gürültü, anahtar paftalar ve sonuç',
     sayim: (d) => (d.onbolum?.gorseller || []).length },
 
-  { grup: 'Hesaplar', id: 'ayirici', ad: 'Ayırıcı elemanlar', simge: '▥',
+  { grup: 'Hesaplar', id: 'plan', ad: 'Mimari plan',
+    baslik: 'Mimari plan', yol: 'DXF çizimi · mahal tespiti · ID / DD / DOS etiketleri',
+    sayim: (d) => (d.plan?.etiketler || []).length },
+  { id: 'ayirici', ad: 'Ayırıcı elemanlar', simge: '▥',
     baslik: 'Ayırıcı elemanlarda hava doğuşlu ses yalıtımı', yol: 'TS EN 12354-1 · DnT,A · EK-3 Tablo 3.2',
     sayim: (d) => d.ayiricilar.length, eksik: (s) => s.ayiricilar.filter((x) => x.degerlendirme && !x.degerlendirme.uygun).length },
   { id: 'darbe',   ad: 'Darbe sesi',         simge: '▤',
@@ -528,11 +534,46 @@ async function onizlemeUret(d) {
   return sonuc;
 }
 
+/* ── Mimari plan çizimi ─────────────────────────────────────────────── */
+
+/** Plan sekmesinin uygulamadan istedikleri. */
+const PLAN_API = {
+  ciz: () => ciz(),
+  sekmeyeGit: (id) => sekmeyeGit(id),
+  cizimSil: () => { PD.cizimSil(durum.kimlik); },
+};
+
+/** Açık projenin plan çizimini depodan okuyup plan sekmesine verir. */
+async function planCiziminiYukle() {
+  const kimlik = durum.kimlik;
+  const cizim = durum.plan ? await PD.cizimAl(kimlik) : null;
+  if (kimlik !== durum.kimlik) return;        // bu arada başka projeye geçildi
+  sekmePlan.cizimAyarla(cizim);
+  if (etkinSekme === 'plan') ciz();
+}
+
+/** Seçilen DXF dosyasını açık projenin planı yapar. */
+async function dxfYukle(dosya) {
+  if (durum.plan?.etiketler?.length && !confirm(
+    'Yeni bir çizim yüklenirse plandaki etiketler silinir (açılmış hesap kayıtları kalır). Devam edilsin mi?')) return;
+  try {
+    const cizim = sekmePlan.dosyaYukle(durum, await dosya.arrayBuffer(), dosya.name);
+    SP.kimlikAta(durum);
+    await PD.cizimYaz(durum.kimlik, cizim);
+    ciz();
+  } catch (h) {
+    alert(h instanceof DxfHatasi ? h.message : `DXF dosyası okunamadı.\n\n${h?.message || h}`);
+  }
+}
+
 /** Açık projeyi kaydedip başka bir projeye geçer. */
-async function projeyeGec(yeni, { sekme = 'panel', ek = {} } = {}) {
+async function projeyeGec(yeni, { sekme = 'panel', ek = {}, planCizim = null } = {}) {
   await sonProjeyiKaydet();
   durum = yeni;
   SP.kimlikAta(durum);
+  sekmePlan.cizimAyarla(null);
+  if (planCizim && durum.plan) await PD.cizimYaz(durum.kimlik, planCizim);
+  planCiziminiYukle();
   etkinSekme = sekme;
   ciz();
   window.scrollTo({ top: 0 });
@@ -553,7 +594,11 @@ function projeDosyaAdi(d) {
 
 /** Projeyi .aku dosyası olarak indirir (yönetmelik veri paketiyle birlikte). */
 async function projeyiIndir(d) {
-  const baytlar = await AKU.akuYaz({ ...d, yonetmelik: veriPaketiOzet() }, { uygulamaSurumu: programSurumu() });
+  // Plan çizimi proje verisinin dışında durur; dosyaya burada eklenir.
+  const planCizim = d.plan ? await PD.cizimAl(d.kimlik) : null;
+  const baytlar = await AKU.akuYaz(
+    { ...d, yonetmelik: veriPaketiOzet(), ...(planCizim ? { planCizim } : {}) },
+    { uygulamaSurumu: programSurumu() });
   const dosyaAdi = projeDosyaAdi(d);
   bloguIndir(new Blob([baytlar], { type: AKU.MIME }), dosyaAdi);
   return dosyaAdi;
@@ -581,7 +626,9 @@ async function projeDosyasiniAc(baytlar, dosyaAdi) {
   if (!veri?.proje) { alert('Bu dosya tanınan bir SAGG akustik proje biçiminde değil.'); return; }
   if (veri.yonetmelik) yonetmeligiUygula(veri.yonetmelik);
   delete veri.yonetmelik;
-  await projeyeGec(D.cepheleriNormallestir(veri), { ek });
+  const planCizim = veri.planCizim || null;
+  delete veri.planCizim;
+  await projeyeGec(D.cepheleriNormallestir(veri), { ek, planCizim });
 }
 
 /* ── Çizim ──────────────────────────────────────────────────────────── */
@@ -673,6 +720,7 @@ function ciz() {
     panel: () => sekmePanel.ciz(durum, sonuclar),
     proje: () => sekmeProje.ciz(durum),
     onbolum: () => sekmeOnBolum.ciz(durum, sonuclar),
+    plan: () => sekmePlan.ciz(durum),
     ayirici: () => sekmeAyirici.ciz(durum, sonuclar),
     darbe: () => sekmeDarbe.ciz(durum, sonuclar),
     cephe: () => sekmeCephe.ciz(durum, sonuclar),
@@ -687,6 +735,7 @@ function ciz() {
   D.kaydet(durum);
   sonProjeyiZamanla();
   canliModelleriBagla();
+  if (etkinSekme === 'plan') sekmePlan.bagla(kok, durum, PLAN_API);
   // İçindekilerin sayfa numaraları, ancak sayfa yazdırma düzeninde
   // ölçülerek bulunabilir; çizimden hemen sonra doldurulur.
   if (etkinSekme === 'rapor') {
@@ -1079,6 +1128,8 @@ function olaylariBagla() {
 
   document.addEventListener('change', (e) => {
     const el = e.target;
+    if ((el.dataset?.planAlan || el.dataset?.planRol || el.dataset?.planAd)
+      && sekmePlan.alanDegisti(el, durum, PLAN_API)) return;
     if (el.dataset?.baslangicSira !== undefined) {
       baslangicTercihiAyarla({ sira: el.value });
       ciz();
@@ -1146,6 +1197,10 @@ function olaylariBagla() {
       const dosya = el.files[0];
       dosya.arrayBuffer().then((b) => projeDosyasiniAc(b, dosya.name));
       el.value = '';
+    } else if (el.id === 'plan-dosya' && el.files?.[0]) {
+      const dosya = el.files[0];
+      el.value = '';
+      dxfYukle(dosya);
     } else if (el.id === 'rapor-pdf-yukle' && el.files?.[0]) {
       const dosya = el.files[0];
       el.value = '';
@@ -1178,6 +1233,8 @@ function olaylariBagla() {
       const eylem = dugme.dataset.eylem;
 
       if (yolTabaniEylemiUygula(dugme)) { ciz(); return; }
+
+      if (eylem.startsWith('plan-')) { sekmePlan.eylem(eylem, dugme, durum, PLAN_API); return; }
 
       if (eylem === 'proje-yeni') {
         const yeni = D.bosProje();
@@ -1213,6 +1270,7 @@ function olaylariBagla() {
           + (acik ? '\n\nProje şu an açık; üzerinde çalışmaya devam ederseniz listeye yeniden girer.' : '')
           + '\n\nİndirdiğiniz proje dosyaları etkilenmez.')) {
           if (acik) clearTimeout(sonProjeZamani);
+          if (!acik) PD.cizimSil(o.kimlik);
           SP.sil(o.kimlik).then(ciz).catch(() => {});
         }
         return;
@@ -1414,6 +1472,8 @@ HAZIR.yukle().then(() => {
 
 // Son projeler listesi de eşzamansız okunur; açık proje "son açılan" olarak
 // işaretlenir ve başlangıç ekranı kartlarla yeniden çizilir.
+planCiziminiYukle();
+
 SP.yukle().then(async () => {
   await sonProjeyiKaydet({ acildi: true });
   ciz();
