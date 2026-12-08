@@ -653,8 +653,11 @@ işaretleyip görsel dışa aktarmaya gerek kalmaz: program duvarları, mahaller
 
 1. AutoCAD'de **Farklı Kaydet → AutoCAD DXF**; dosya sekmeden yüklenir. Çizim programın
    içinde okunur, internete gönderilmez ve değiştirilmez. (DWG kapalı bir biçimdir, okunmaz.)
-2. Katman rolleri adlardan tahmin edilir (**Duvar**, **Kapı**, **Pencere**, Diğer, Gizle);
-   **Katmanlar** listesinden değiştirilebilir. Çizim birimi `$INSUNITS`'ten, yoksa yazı
+2. Katman rolleri adlardan tahmin edilir (**Duvar**, **Doğrama**, **Kapı açılış yayı**, Diğer,
+   Gizle); **Katmanlar** listesinden değiştirilebilir. Tanınan adlar arasında `duvar/wall`,
+   `perde/beton/kolon/bearing`, `pencere/doğrama/joinery/glass`, `kapı/door/openning` vardır
+   (ör. `bb_wall`, `bb_bearing`, `bb_joinery`, `bb_glass`, `bb_openning`). Sıva (`plaster`)
+   katmanı engel sayılmaz: planda yazılı alanlar duvardan duvara ölçülür. Çizim birimi `$INSUNITS`'ten, yoksa yazı
    yüksekliklerinden tahmin edilir ve seçilebilir.
 3. Mahaller renkli gösterilir; adları plandaki yazılardan gelir, alan ve iç ölçüleri
    çizimden hesaplanır (planda ölçü verilmemiş olsa da).
@@ -681,11 +684,28 @@ Ortak duvar ve cephe uzunlukları, mahal sınırından duvarın içine atılan �
 (ışın başka mahale varırsa ortak duvar, dışarıya varırsa cephe). Vektörel yüz bulma yerine
 ızgara seçildi: tam birleşmeyen köşeler ve üst üste binen çizgiler ızgarada sorun çıkarmaz.
 
+**Gerçek çizimlere dayanıklılık** (gerçek bir proje DXF'iyle ayarlandı; o planda ölçülen
+alanlar yazılı alanlarla %2 içinde örtüşür):
+
+- *Sızdırmazlık payı:* Doğrama ile duvar ucu arasında ya da tam birleşmeyen köşelerde kalan
+  8 cm'den dar açıklıklar geçilmez sayılır (taşırma engellerden uzak hücrelerde yapılır, sonra
+  etiketler geri büyütülür).
+- *Kapı boşlukları:* Yalnızca tam karşılıklı (aynı hizada, aynı kalınlıkta) iki duvar ucu
+  eşleştirilir. Gevşek eşleştirme koridorları bölen eğik çizgiler üretiyordu.
+- *Kapısız geçitler:* Serbest biten bölme duvarının ucu, ekseni boyunca karşı duvara kadar
+  (0,55–2,1 m) uzatılır; yatak odasına kapısız açılan giyinme odası ayrı mahal olur.
+- *Mahal adları:* "BANYO ALAN :4,84" biçimindeki yazıdan ad ve yazılı alan okunur; yazılı alan
+  seçim panelinde ölçülenle yan yana gösterilir. Böyle planlarda tefriş yazıları ad sayılmaz.
+- *Doğrama etiketleri:* "P1:60/190", "K6:180/220" (tip : genişlik / yükseklik, cm) pencereye en
+  yakın etiketten okunur; DD kaydındaki doğramalar tipi, genişliği ve **yüksekliğiyle** yazılır.
+  Etiket yoksa yükseklik ayardaki pencere yüksekliğidir.
+
 **Elle düzeltme:** Program bir açıklığı kapatamadıysa **Kapatma çizgisi çiz** ile iki noktaya
 tıklanır; mahal adı seçim panelinden değiştirilir. Etiketler mahali içindeki bir noktayla
 hatırlar, katman rolleri değişip mahaller yeniden numaralansa da yerinde kalır.
 
-**Sınırlar:** Yalnızca metin (ASCII) DXF. Eğik duvarlarda uzunluklar ızgara boyunca ölçülür
+**Sınırlar:** Yalnızca metin (ASCII) DXF. Paftadaki kesit ve görünüşlerin kapalı bölgeleri de
+adsız mahal ("Mahal N") olarak listelenir; etiketlenmedikçe hesaba girmezler. Eğik duvarlarda uzunluklar ızgara boyunca ölçülür
 (yaklaşık). Pencere yüksekliği ve kat yüksekliği plandan okunamaz, ayardan gelir. Çok geniş
 paftalarda ızgara kabalaşır (150 × 90 m'de ~4 cm). Çizim, proje verisinden ayrı bir depoda
 (IndexedDB) tutulur ve `.aku` dosyasına eklenir.

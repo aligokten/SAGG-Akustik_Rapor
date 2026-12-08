@@ -141,8 +141,9 @@ export function etiketEkle(durum, analiz, tur, mahalNolar) {
       const pencereler = m.pencereler.map((p, i) => ({
         ...ornekPencere,
         id: yeniId('e'),
-        ad: m.pencereler.length > 1 ? `Pencere ${i + 1}` : 'Pencere',
-        en: p.en, boy: pencereBoy, S: yuvarla(p.en * pencereBoy),
+        ad: p.kod ? `${p.kod} (${Math.round(p.en * 100)}/${Math.round((p.boy || pencereBoy) * 100)})`
+          : (m.pencereler.length > 1 ? `Pencere ${i + 1}` : 'Pencere'),
+        en: p.en, boy: p.boy || pencereBoy, S: yuvarla(p.en * (p.boy || pencereBoy)),
       }));
       pencereAlani = pencereler.reduce((t, p) => t + p.S, 0);
       kayit.elemanlar = [duvar, ...pencereler];

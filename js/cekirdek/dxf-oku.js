@@ -110,7 +110,7 @@ export function metniTemizle(ham) {
   return String(ham || '')
     .replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
     .replace(/\\P/g, ' ')
-    .replace(/\\[ACFHQTWfacqtw][^;\\]*;/g, '')
+    .replace(/\\[ACFHQTWfacqtwp][^;\\]*;/g, '')
     .replace(/\\S([^;]*);/g, '$1')
     .replace(/\\[LlOoKk~]/g, ' ')
     .replace(/%%[cdpCDP]/g, '')

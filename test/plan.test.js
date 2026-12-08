@@ -279,3 +279,99 @@ test('etiket mahali noktayla hatırlar; kullanıcı adı korunur; yetim etiket a
   yetimEtiketleriAyikla(d);
   assert.equal(d.plan.etiketler.length, 0);
 });
+
+/* ── Gerçek proje çizimlerinden çıkan durumlar ─────────────────────── */
+
+import { dogramaEtiketi, alanYazisi } from '../js/cekirdek/plan-analiz.js';
+
+/** Metre biriminde, doğrudan çizim nesnesi kuran küçük yardımcı. */
+function cizimKur(katmanlar, yazilar = []) {
+  const yollar = {}; const tablo = {};
+  for (const [ad, liste] of Object.entries(katmanlar)) { yollar[ad] = liste; tablo[ad] = { renk: 7, kapali: false, yol: liste.length }; }
+  return { bicim: 1, birimKodu: 6, katmanlar: tablo, yollar, yazilar, sinir: [0, 0, 10, 10] };
+}
+const kutu = (x1, y1, x2, y2) => [x1, y1, x2, y1, x2, y2, x1, y2, x1, y1];
+
+test('bb_ katman adları (wall, bearing, joinery, glass, openning, plaster) tanınır', () => {
+  assert.equal(rolTahmini('bb_wall'), 'duvar');
+  assert.equal(rolTahmini('bb_bearing'), 'duvar');
+  assert.equal(rolTahmini('bb_bearing_hatch'), 'gizle');
+  assert.equal(rolTahmini('bb_joinery'), 'pencere');
+  assert.equal(rolTahmini('bb_glass'), 'pencere');
+  assert.equal(rolTahmini('bb_openning'), 'kapi');
+  assert.equal(rolTahmini('bb_plaster'), 'diger', 'sıva engel değil: yazılı alanlar duvardan duvara');
+  assert.equal(rolTahmini('bb_objects'), 'diger');
+});
+
+test('doğrama etiketi ve alan yazısı ayrıştırılır', () => {
+  assert.deepEqual(dogramaEtiketi('P1:60/190'), { kod: 'P1', en: 0.6, boy: 1.9 });
+  assert.deepEqual(dogramaEtiketi('GK1:150/220'), { kod: 'GK1', en: 1.5, boy: 2.2 });
+  assert.equal(dogramaEtiketi('SALON'), null);
+  assert.equal(dogramaEtiketi('A:46.55'), null);
+  assert.deepEqual(alanYazisi('BANYO ALAN :4,84'), { ad: 'BANYO', alan: 4.84 });
+  assert.deepEqual(alanYazisi('ÇOCUK ODASI 1 ALAN :15,54'), { ad: 'ÇOCUK ODASI 1', alan: 15.54 });
+  assert.equal(alanYazisi('KLİMA DIŞ ÜNİTE ALANI'), null);
+  assert.equal(metniTemizle('\\pi10.3;ÇAMAŞIR \\pi9.8;MAKİNASI'), 'ÇAMAŞIR MAKİNASI');
+});
+
+test('birkaç santimetrelik çizim açıklığı mahali dışarıya sızdırmaz', () => {
+  // 4 × 3 m oda; sağ duvarın alt ucu ile alt duvar arasında 3 cm açıklık
+  const c = cizimKur({ DUVAR: [[0, 0, 4, 0], [0, 0, 0, 3], [0, 3, 4, 3], [4, 3, 4, 0.03]] });
+  const a = planAnalizi(c, varsayilanAyar(c));
+  assert.equal(a.mahaller.length, 1);
+  yakin(a.mahaller[0].alan, 12, 0.2);
+  // 20 cm'lik açıklık ise gerçekten açıktır
+  const c2 = cizimKur({ DUVAR: [[0, 0, 4, 0], [0, 0, 0, 3], [0, 3, 4, 3], [4, 3, 4, 0.2]] });
+  assert.equal(planAnalizi(c2, varsayilanAyar(c2)).mahaller.length, 0);
+});
+
+test('serbest biten bölme duvarı karşı duvara uzatılır (kapısız geçit iki mahal eder)', () => {
+  // 6 × 4 m; x = 3'te alttan 2,8 m çıkan 10 cm'lik bölme, üstte 1,2 m geçit
+  const c = cizimKur({ DUVAR: [kutu(0, 0, 6, 4), kutu(3, 0, 3.1, 2.8)] });
+  const a = planAnalizi(c, varsayilanAyar(c));
+  assert.equal(a.mahaller.length, 2);
+  yakin(a.mahaller[0].alan + a.mahaller[1].alan, 24 - 0.4, 0.4);
+  assert.equal(planAnalizi(c, { ...varsayilanAyar(c), kapiKapat: false }).mahaller.length, 1);
+});
+
+test('hizası tutmayan duvar uçları eşleştirilmez (koridoru bölen eğik çizgi olmaz)', () => {
+  // Koridorun iki yanında, birbirinin karşısına düşmeyen (50 cm kaçık) iki duvar ucu
+  const c = cizimKur({ DUVAR: [kutu(0, 0, 8, 5), [2, 0, 2, 1.5, 2.2, 1.5, 2.2, 0], [2.5, 5, 2.5, 3.2, 2.7, 3.2, 2.7, 5]] });
+  const a = planAnalizi(c, varsayilanAyar(c));
+  assert.equal(a.mahaller.length, 1, 'tek mahal: uçlar karşılıklı değil');
+});
+
+test('alan yazılı planda ad ve yazılı alan okunur; tefriş yazısı ad olmaz; ayrı "A:" alanı eşleşir', () => {
+  const c = cizimKur({ bb_wall: [kutu(0, 0, 4, 3), kutu(4, 0, 9, 3), kutu(9, 0, 12, 3), kutu(12, 0, 15, 3)] }, [
+    { k: 'bb_line', x: 1, y: 1.5, h: 0.1, m: 'BANYO ALAN :12,00' },
+    { k: 'bb_objects', x: 1, y: 0.5, h: 0.3, m: 'ÇAMAŞIR MAKİNASI' },
+    { k: 'bb_line', x: 5, y: 1.5, h: 0.1, m: 'AÇIK MUTFAK SALON' },
+    { k: 'bb_line', x: 5, y: 1.2, h: 0.1, m: 'A:15.00' },
+    { k: 'bb_line', x: 10, y: 1.5, h: 0.1, m: 'KİLER ALAN :9,00' },
+    { k: 'bb_line', x: 13, y: 1.5, h: 0.1, m: 'OFİS ALAN :9,00' },
+    { k: 'bb_line', x: 13, y: 2.5, h: 0.2, m: 'K1:90/210' },
+  ]);
+  const a = planAnalizi(c, varsayilanAyar(c));
+  const m = Object.fromEntries(a.mahaller.map((x) => [x.ad, x]));
+  assert.deepEqual(Object.keys(m).sort(), ['AÇIK MUTFAK SALON', 'BANYO', 'KİLER', 'OFİS']);
+  assert.equal(m.BANYO.yaziliAlan, 12);
+  assert.equal(m['AÇIK MUTFAK SALON'].yaziliAlan, 15);
+  yakin(m.BANYO.alan, 12, 0.15);
+});
+
+test('pencere yüksekliği ve tipi doğrama etiketinden gelir; DD kaydına yazılır', () => {
+  // 4 × 3 m oda, üst duvarda 0,6 m pencere (doğrama katmanı) ve yanında "P1:60/190"
+  const c = cizimKur({
+    bb_wall: [kutu(0, 0, 4, 3), kutu(-0.2, -0.2, 4.2, 3.2)],
+    bb_joinery: [kutu(1.7, 3.0, 2.3, 3.2), [1.7, 3.1, 2.3, 3.1]],
+  }, [{ k: 'bb_line', x: 1.6, y: 2.6, h: 0.12, m: 'P1:60/190' }, { k: 'bb_line', x: 1, y: 1.5, h: 0.1, m: 'ODA' }]);
+  const a = planAnalizi(c, varsayilanAyar(c));
+  assert.equal(a.mahaller.length, 1);
+  assert.deepEqual(a.mahaller[0].pencereler.map((p) => [p.kod, p.en, p.boy]), [['P1', 0.6, 1.9]]);
+  const d = proje();
+  const { kayit } = etiketEkle(d, a, 'DD', [1]);
+  const pencere = kayit.elemanlar.find((e) => e.tur === 'dograma');
+  assert.equal(pencere.ad, 'P1 (60/190)');
+  assert.equal(pencere.boy, 1.9);
+  yakin(pencere.S, 1.14, 0.01);
+});

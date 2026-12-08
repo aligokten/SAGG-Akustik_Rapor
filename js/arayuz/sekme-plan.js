@@ -210,11 +210,13 @@ function secimHtml(durum, analiz) {
       <label class="plan-ad">Mahal adı
         <input data-plan-ad="${m.no}" value="${kacis(m.ad)}" maxlength="60"></label>
       <dl class="plan-olcu">
-        <div><dt>Alan</dt><dd>${sayi(m.alan, 2)} m²</dd></div>
+        <div><dt>Alan</dt><dd>${sayi(m.alan, 2)} m²${m.yaziliAlan
+          ? ` <span class="soluk" title="Planda yazılı alan">(planda ${sayi(m.yaziliAlan, 2)})</span>` : ''}</dd></div>
         <div><dt>İç ölçü</dt><dd>${sayi(m.en, 2)} × ${sayi(m.boy, 2)} m</dd></div>
         <div><dt>Hacim</dt><dd>${sayi(m.alan * H, 1)} m³</dd></div>
         <div><dt>Cephe</dt><dd>${m.cepheUzunlugu > 0 ? `${sayi(m.cepheUzunlugu, 2)} m${m.cepheYonleri >= 2 ? ' (köşe)' : ''}` : 'yok'}</dd></div>
-        <div><dt>Pencere</dt><dd>${m.pencereler.length ? m.pencereler.map((x) => `${sayi(x.en, 2)} m`).join(' · ') : '—'}</dd></div>
+        <div><dt>Doğrama</dt><dd>${m.pencereler.length ? m.pencereler.map((x) => (x.kod
+          ? `${kacis(x.kod)} ${Math.round(x.en * 100)}/${Math.round((x.boy || 0) * 100)}` : `${sayi(x.en, 2)} m`)).join(' · ') : '—'}</dd></div>
       </dl>
       <div class="plan-dugmeler">
         <button type="button" class="dugme kucuk plan-dd" data-eylem="plan-etiket" data-tur="DD"
@@ -323,10 +325,27 @@ function mahalYolu(m) {
   return m._yol;
 }
 
-/** Görünümü çizimin tamamına sığdırır. */
+/**
+ * Görünümü bulunan mahallere sığdırır (mahal yoksa çizimin tamamına).
+ * Paftalarda lejant, antet ve görünüşler de bulunur; hepsine sığdırmak
+ * planları küçücük bırakırdı.
+ */
 function sigdir(durum, analiz, w, h) {
   const olcek = Number(durum.plan.olcek) || 1;
-  const s = analiz.sinir || (G.cizim.sinir || [0, 0, 1, 1]).map((x) => x * olcek);
+  let s = analiz.sinir || (G.cizim.sinir || [0, 0, 1, 1]).map((x) => x * olcek);
+  if (analiz.mahaller.length) {
+    s = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const m of analiz.mahaller) {
+      for (const hlk of m.halkalar) {
+        for (let i = 0; i < hlk.length; i += 2) {
+          if (hlk[i] < s[0]) s[0] = hlk[i]; if (hlk[i] > s[2]) s[2] = hlk[i];
+          if (hlk[i + 1] < s[1]) s[1] = hlk[i + 1]; if (hlk[i + 1] > s[3]) s[3] = hlk[i + 1];
+        }
+      }
+    }
+    const pay = Math.max(s[2] - s[0], s[3] - s[1]) * 0.06 + 0.5;
+    s = [s[0] - pay, s[1] - pay, s[2] + pay, s[3] + pay];
+  }
   const gen = Math.max(s[2] - s[0], 0.5), yuk = Math.max(s[3] - s[1], 0.5);
   const z = Math.min(w / gen, h / yuk) * 0.92;
   G.gorunum = { z, x0: s[0] - (w / z - gen) / 2, y0: s[1] - (h / z - yuk) / 2 };
@@ -481,6 +500,13 @@ export function bagla(kok, durum, api) {
   };
   G.yakinlastir = yakinlastir;
   G.sigdir = () => { sigdir(durum, analiz, w, h); yenidenCiz(); };
+  /** Mahali ekranın ortasına getirir; çok küçük görünüyorsa yakınlaştırır. */
+  G.odakla = (m) => {
+    const g = G.gorunum;
+    const istenen = Math.min(w / (m.en * 3.2), h / (m.boy * 3.2));
+    if (g.z < istenen * 0.6) g.z = istenen;
+    g.x0 = m.ic[0] - w / g.z / 2; g.y0 = m.ic[1] - h / g.z / 2;
+  };
   G.disaAktar = () => {
     const hedefGen = 2200;
     const k = hedefGen / w;
@@ -552,7 +578,13 @@ export function eylem(ad, dugme, durum, api) {
   if (ad === 'plan-arac') { G.arac = dugme.dataset.arac; G.ilkNokta = null; api.ciz(); return; }
   if (ad === 'plan-ek-sil') { durum.plan.ekCizgiler.pop(); api.ciz(); return; }
 
-  if (ad === 'plan-mahal-sec') { G.secim = [Number(dugme.dataset.no)]; G.secimiGuncelle?.(); return; }
+  if (ad === 'plan-mahal-sec') {
+    G.secim = [Number(dugme.dataset.no)];
+    const m = analiz?.mahaller[G.secim[0] - 1];
+    if (m) G.odakla?.(m);
+    G.secimiGuncelle?.();
+    return;
+  }
   if (ad === 'plan-mahal-ekle') { G.secim = [G.secim[0], Number(dugme.dataset.no)]; G.secimiGuncelle?.(); return; }
   if (ad === 'plan-secim-cevir') { G.secim = [...G.secim].reverse(); G.secimiGuncelle?.(); return; }
 
