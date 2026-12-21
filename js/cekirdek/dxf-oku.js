@@ -190,10 +190,18 @@ export function dxfOku(metin) {
   if (!gorulen) throw new DxfHatasi('Dosya DXF biçiminde değil (SECTION bulunamadı).');
 
   const yollar = Object.create(null);
+  // Seyrek dizin: katman → yol sırası → SAGG blok adı. Nokta dizileri
+  // değişmez ve JSON ile kaydedilip açıldığında blok bağı korunur.
+  const yolBloklari = Object.create(null);
+  // Birden çok görünürlük durumu üst üste kayıtlıysa etkin varyantı
+  // seçemeyiz. Geometri önizlemede kalır, otomatik hesaba katılmaz.
+  const cokluAileler = Object.values(bloklar).filter((b) => /^SG2_D_/i.test(b.ad)
+    && b.varliklar.filter((e) => e.tur === 'TEXT' && /^SG-ACIKLAMA$/i.test(e.k)).length > 1)
+    .map((b) => b.ad);
   const yazilar = [];
   const sinir = [Infinity, Infinity, -Infinity, -Infinity];
 
-  const yolEkle = (katman, n, T) => {
+  const yolEkle = (katman, n, T, blokAdi) => {
     if (n.length < 4) return;
     const c = new Array(n.length);
     for (let i = 0; i < n.length; i += 2) {
@@ -205,15 +213,18 @@ export function dxfOku(metin) {
       if (x < sinir[0]) sinir[0] = x; if (x > sinir[2]) sinir[2] = x;
       if (y < sinir[1]) sinir[1] = y; if (y > sinir[3]) sinir[3] = y;
     }
-    (yollar[katman] ||= []).push(c);
+    const sira = (yollar[katman] ||= []).push(c) - 1;
+    if (blokAdi) (yolBloklari[katman] ||= {})[sira] = blokAdi;
   };
 
-  const yaziEkle = (katman, x, y, h, ham, T) => {
+  const yaziEkle = (katman, x, y, h, ham, T, blokAdi, alan) => {
     const m = metniTemizle(ham);
     if (!m) return;
     const olcek = Math.hypot(T.c, T.d) || 1;
     yazilar.push({
       k: katman,
+      ...(blokAdi ? { blokAdi } : {}),
+      ...(alan ? { alan } : {}),
       x: Math.round((T.a * x + T.c * y + T.e) * 1e4) / 1e4,
       y: Math.round((T.b * x + T.d * y + T.f) * 1e4) / 1e4,
       h: Math.round(h * olcek * 1e4) / 1e4,
@@ -221,16 +232,18 @@ export function dxfOku(metin) {
     });
   };
 
-  const yay = (liste, T, ustKatman, derinlik) => {
+  const yay = (liste, T, ustKatman, derinlik, blokAdi = '') => {
+    let mahalNiteligi = false;
     for (let i = 0; i < liste.length; i += 1) {
       const e = liste[i];
+      if (e.tur !== 'ATTRIB') mahalNiteligi = e.tur === 'INSERT' && /^SG_MAHAL$/i.test(metinAl(e, 2));
       if (al(e, 67) === 1) continue;                 // kâğıt uzayı
       const katman = e.k === '0' && ustKatman ? ustKatman : e.k;
       const Te = al(e, 230, 1) < 0 ? carp(T, AYNA_X) : T;
 
       switch (e.tur) {
         case 'LINE':
-          yolEkle(katman, [al(e, 10), al(e, 20), al(e, 11), al(e, 21)], T);
+          yolEkle(katman, [al(e, 10), al(e, 20), al(e, 11), al(e, 21)], T, blokAdi);
           break;
         case 'LWPOLYLINE': {
           const k = [];
@@ -240,7 +253,7 @@ export function dxfOku(metin) {
             else if (kod === 20 && k.length) k[k.length - 2] = d;
             else if (kod === 42 && k.length) k[k.length - 1] = d;
           }
-          yolEkle(katman, cokluCizgi(k, (al(e, 70) & 1) === 1), Te);
+          yolEkle(katman, cokluCizgi(k, (al(e, 70) & 1) === 1), Te, blokAdi);
           break;
         }
         case 'POLYLINE': {
@@ -253,7 +266,7 @@ export function dxfOku(metin) {
             k.push(al(p, 10), al(p, 20), al(p, 42));
           }
           if (liste[i + 1] && liste[i + 1].tur === 'SEQEND') i += 1;
-          yolEkle(katman, cokluCizgi(k, kapali), Te);
+          yolEkle(katman, cokluCizgi(k, kapali), Te, blokAdi);
           break;
         }
         case 'ARC': {
@@ -261,13 +274,13 @@ export function dxfOku(metin) {
           let a0 = al(e, 50) * Math.PI / 180, a1 = al(e, 51) * Math.PI / 180;
           if (a1 <= a0) a1 += 2 * Math.PI;
           yayNoktalari(al(e, 10), al(e, 20), al(e, 40), a0, a1, n);
-          yolEkle(katman, n, Te);
+          yolEkle(katman, n, Te, blokAdi);
           break;
         }
         case 'CIRCLE': {
           const n = [];
           yayNoktalari(al(e, 10), al(e, 20), al(e, 40), 0, 2 * Math.PI, n);
-          yolEkle(katman, n, Te);
+          yolEkle(katman, n, Te, blokAdi);
           break;
         }
         case 'ELLIPSE': {
@@ -281,7 +294,7 @@ export function dxfOku(metin) {
             const t = t0 + (t1 - t0) * s / adim;
             n.push(cx + mx * Math.cos(t) - my * oran * Math.sin(t), cy + my * Math.cos(t) + mx * oran * Math.sin(t));
           }
-          yolEkle(katman, n, T);
+          yolEkle(katman, n, T, blokAdi);
           break;
         }
         case 'SPLINE': {
@@ -292,19 +305,20 @@ export function dxfOku(metin) {
             if (kod === 11) uyum.push(d, 0); else if (kod === 21 && uyum.length) uyum[uyum.length - 1] = d;
             else if (kod === 10) denetim.push(d, 0); else if (kod === 20 && denetim.length) denetim[denetim.length - 1] = d;
           }
-          yolEkle(katman, uyum.length >= 4 ? uyum : denetim, T);
+          yolEkle(katman, uyum.length >= 4 ? uyum : denetim, T, blokAdi);
           break;
         }
         case 'TEXT':
         case 'ATTRIB': {
           const hizali = (al(e, 72) || al(e, 73) || al(e, 74)) && e.g.includes(11);
-          yaziEkle(katman, hizali ? al(e, 11) : al(e, 10), hizali ? al(e, 21) : al(e, 20), al(e, 40, 1), metinAl(e, 1), Te);
+          yaziEkle(katman, hizali ? al(e, 11) : al(e, 10), hizali ? al(e, 21) : al(e, 20), al(e, 40, 1), metinAl(e, 1), Te, blokAdi,
+            mahalNiteligi && e.tur === 'ATTRIB' ? metinAl(e, 2).toUpperCase() : '');
           break;
         }
         case 'MTEXT': {
           let m = '';
           for (let j = 0; j < e.g.length; j += 2) if (e.g[j] === 3) m += e.g[j + 1];
-          yaziEkle(katman, al(e, 10), al(e, 20), al(e, 40, 1), m + metinAl(e, 1), Te);
+          yaziEkle(katman, al(e, 10), al(e, 20), al(e, 40, 1), m + metinAl(e, 1), Te, blokAdi);
           break;
         }
         case 'INSERT': {
@@ -319,7 +333,9 @@ export function dxfOku(metin) {
             e: al(e, 10) - (cs * sx * b.x - sn * sy * b.y),
             f: al(e, 20) - (sn * sx * b.x + cs * sy * b.y),
           };
-          yay(b.varliklar, carp(Te, yerel), katman, derinlik + 1);
+          // Dıştaki kütüphane ailesi, içindeki yardımcı blokları da tanımlar.
+          const aile = blokAdi || (/^SG(?:2|3)?_(?:[DV]_|CAT_|M\d+_KESIT|KESIT$|MAHAL$)/i.test(b.ad) ? b.ad : '');
+          yay(b.varliklar, carp(Te, yerel), katman, derinlik + 1, aile);
           break;
         }
         default:
@@ -343,6 +359,8 @@ export function dxfOku(metin) {
     birimKodu: Number(baslik.$INSUNITS) || 0,
     katmanlar: { ...katmanlar },
     yollar: { ...yollar },
+    ...(Object.keys(yolBloklari).length ? { yolBloklari: { ...yolBloklari } } : {}),
+    ...(cokluAileler.length ? { cokluAileler } : {}),
     yazilar,
     sinir: Number.isFinite(sinir[0]) ? sinir.map((x) => Math.round(x * 1e4) / 1e4) : null,
   };

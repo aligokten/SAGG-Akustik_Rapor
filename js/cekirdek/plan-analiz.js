@@ -24,6 +24,7 @@
 
 export const ROLLER = {
   duvar: 'Duvar',
+  sagg: 'SAGG (blok ve katmana göre otomatik)',
   pencere: 'Doğrama (pencere, kasa, kanat)',
   kapi: 'Kapı açılış yayı',
   diger: 'Diğer (göster)',
@@ -38,8 +39,30 @@ export const BIRIMLER = { 0.001: 'Milimetre', 0.01: 'Santimetre', 1: 'Metre', 0.
 const sade = (s) => String(s || '').toLocaleLowerCase('tr')
   .replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ö/g, 'o').replace(/ç/g, 'c');
 
+// Rev02 s. 3–4, 14–15. P_CEPHE, korkuluk, çatı ve detay plan açıklığı değildir.
+const sgKatman = (ad) => sade(ad).trim().split('|').pop();
+export function saggBlokRolu(ad) {
+  const a = sgKatman(ad);
+  const m = /^sg([23])_(?:d_([a-z0-9_]+)|v_([a-z0-9_]+)_\d+)$/.exec(a);
+  if (!m) return null;
+  const tip = m[2] || m[3];
+  if (m[1] === '2') {
+    if (/^(kapi|cift|asim|surme|cep|katlanir)$/.test(tip)) return 'kapi';
+    if (/^(sabit|pencere3?|p_surme|p_kose)$/.test(tip)) return 'pencere';
+  } else {
+    // SG3 K/P blokları gerçek en × yükseklik görünüşleridir.
+    if (/^[kp]0[1-6]$/.test(tip)) return 'gorunus';
+  }
+  return null;
+}
+
 /** Katman adından rol tahmini. Kullanıcı sonradan değiştirebilir. */
 export function rolTahmini(ad) {
+  const sg = sgKatman(ad);
+  if (/^sg-(kesit|kontur|tasiyici)$/.test(sg)) return 'duvar';
+  if (sg === 'sg-dograma') return 'sagg';
+  if (/^sg-(donati|olcu|tarama)$/.test(sg)) return 'gizle';
+  if (sg === 'sg-gorunus') return 'diger';
   const a = sade(ad);
   if (/olcu|dim|aks|grid|defpoints|antet|pafta|viewport|tarama|hatch|mobilya|tefris|furn|kot/.test(a)) return 'gizle';
   if (/pencere|window|glaz|glass|dograma|joinery|(^|[^a-z])cam([^a-z]|$)/.test(a)) return 'pencere';
@@ -67,6 +90,11 @@ export function olcekTahmini(cizim) {
     const orta = h[Math.floor(h.length / 2)];
     return orta < 2 ? 1 : orta < 60 ? 0.01 : 0.001;
   }
+  // Başlık ve yeterli yazı yoksa yalnız belirgin Rev02 çiziminde cm.
+  const sg = new Set(Object.keys(cizim.katmanlar || {}).map(sgKatman)
+    .filter((k) => /^sg-(kesit|kontur|tasiyici|dograma)$/.test(k)));
+  if (sg.size >= 2 || Object.values(cizim.yolBloklari || {})
+    .some((d) => Object.values(d).some(saggBlokRolu))) return 0.01;
   const s = cizim.sinir;
   const d = s ? Math.max(s[2] - s[0], s[3] - s[1]) : 0;
   return d > 20000 ? 0.001 : d > 300 ? 0.01 : 1;
@@ -77,7 +105,13 @@ export function varsayilanAyar(cizim) {
   const roller = {};
   for (const [ad, k] of Object.entries(cizim.katmanlar || {})) {
     if (!k.yol) continue;
-    roller[ad] = k.kapali ? 'gizle' : rolTahmini(ad);
+    const rol = rolTahmini(ad);
+    const bloklar = cizim.yolBloklari?.[ad];
+    // SG2 kapı açılış yayları SG-DONATI üzerindedir. Serbest tefriş engel olmaz.
+    const yay = sgKatman(ad) === 'sg-donati' && bloklar
+      && Object.values(bloklar).some((b) => saggBlokRolu(b) === 'kapi');
+    const otomatik = bloklar && ((rol !== 'gizle' && sgKatman(ad) !== 'sg-gorunus') || yay);
+    roller[ad] = k.kapali ? 'gizle' : otomatik ? 'sagg' : rol;
   }
   return { olcek: olcekTahmini(cizim), roller, kapiKapat: true, ekCizgiler: [] };
 }
@@ -124,10 +158,21 @@ export function planAnalizi(cizim, ayar = {}) {
   const kapiParcalari = [];   // kapı katmanı ayrı tutulur (bkz. 3b)
   const duvarSayisi = { n: 0 };
   const pencereYollari = [];
+  const coklu = new Set(cizim.cokluAileler || []);
+  const duvarlar = [];
   for (const [katman, liste] of Object.entries(cizim.yollar || {})) {
-    const rol = roller[katman];
-    if (!ENGEL_ROLLERI.has(rol)) continue;
-    for (const yol of liste) {
+    const secim = roller[katman];
+    if (secim !== 'sagg' && !ENGEL_ROLLERI.has(secim)) continue;
+    const temel = secim === 'sagg' ? rolTahmini(katman) : secim;
+    const bloklar = secim === 'sagg' && cizim.yolBloklari?.[katman];
+    for (const [i, yol] of liste.entries()) {
+      // Bloksuz SG-DOGRAMA sızdırmazlık sağlar, cam alanı üretmez.
+      const blok = bloklar?.[i];
+      if (blok && coklu.has(blok)) continue;
+      const rol = blok ? saggBlokRolu(blok) : temel;
+      if (temel === 'gizle' && rol !== 'kapi') continue;
+      if (rol !== 'sagg' && !ENGEL_ROLLERI.has(rol)) continue;
+      if (rol === 'duvar') duvarlar.push(yol);
       if (rol === 'pencere') pencereYollari.push(yol);
       const hedef = rol === 'kapi' ? kapiParcalari : parcalar;
       for (let i = 0; i + 3 < yol.length; i += 2) {
@@ -145,7 +190,7 @@ export function planAnalizi(cizim, ayar = {}) {
   };
   if (parcalar.length + kapiParcalari.length === 0) return bos;
 
-  if (A.kapiKapat !== false) kapiBosluklariniKapat(parcalar, duvarParcaSonu, cizim, roller, olcek, A);
+  if (A.kapiKapat !== false) kapiBosluklariniKapat(parcalar, duvarParcaSonu, duvarlar, olcek, A);
 
   let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
   for (const dizi of [parcalar, kapiParcalari]) {
@@ -458,10 +503,17 @@ export function planAnalizi(cizim, ayar = {}) {
    * Doğrama etiketleri ("P1:60/190", "K6:180/220": tip : genişlik / yükseklik,
    * cm) varsa pencereye en yakın etiketten yükseklik ve tip adı alınır.
    */
+  const gorunen = (cizim.yazilar || []).filter((y) => {
+    const rol = roller[y.k] ?? (cizim.katmanlar?.[y.k]?.kapali ? 'gizle' : rolTahmini(y.k));
+    if (rol === 'gizle' || (rol === 'sagg' && sgKatman(y.k) === 'sg-donati') || y.alan === 'KOD') return false;
+    if (!y.blokAdi) return true;
+    return !coklu.has(y.blokAdi) && saggBlokRolu(y.blokAdi) === 'pencere'
+      && dogramaEtiketi(y.m);
+  });
   const etiketler = [];
-  for (const y of cizim.yazilar || []) {
+  for (const y of gorunen) {
     const e = dogramaEtiketi(y.m);
-    if (e) etiketler.push({ ...e, x: y.x * olcek + y.m.length * y.h * olcek * 0.3, y: y.y * olcek + y.h * olcek * 0.5 });
+    if (e && !/^(?:G?K)\d*$/.test(e.kod)) etiketler.push({ ...e, x: y.x * olcek + y.m.length * y.h * olcek * 0.3, y: y.y * olcek + y.h * olcek * 0.5 });
   }
   for (const p of pencereKumeleri(pencereYollari, olcek)) {
     if (p.uzun < 0.3 || p.uzun > 8 || p.kisa > 1.2) continue;
@@ -499,23 +551,24 @@ export function planAnalizi(cizim, ayar = {}) {
    */
   // Plan mahalleri "… ALAN :x" biçiminde adlandırıyorsa yalnızca o yazılar ad
   // olur; aksi hâlde tefriş yazıları ("BULAŞIK MAKİNASI") mahal adı sanılırdı.
-  const alanKatmanlari = new Set((cizim.yazilar || []).filter((y) => alanYazisi(y.m)).map((y) => y.k));
-  const alanliPlan = (cizim.yazilar || []).filter((y) => alanYazisi(y.m)).length >= 3;
+  const alanKatmanlari = new Set(gorunen.filter((y) => alanYazisi(y.m)).map((y) => y.k));
+  const alanliPlan = gorunen.filter((y) => alanYazisi(y.m)).length >= 3;
   const yaziGruplari = mahaller.map(() => []);
   const ayriAlan = mahaller.map(() => null);     // "A:46.55" gibi ayrı yazılmış alan
-  for (const y of cizim.yazilar || []) {
-    if (roller[y.k] === 'gizle') continue;
+  for (const y of gorunen) {
     const h = y.h * olcek;
     const m = mahalBul(y.x * olcek + h * 0.3, y.y * olcek + h * 0.5) || mahalBul(y.x * olcek, y.y * olcek);
-    const yalnizAlan = /^\s*A(?:LAN)?\s*[:=]\s*(\d+(?:[.,]\d+)?)\s*(?:m[²2])?\s*$/i.exec(y.m);
-    if (yalnizAlan) { if (m) ayriAlan[m - 1] = Number(yalnizAlan[1].replace(',', '.')); continue; }
+    const yalnizAlan = /^\s*(?:A(?:LAN)?\s*[:=]\s*(\d+(?:[.,]\d+)?)\s*(?:m[²2])?|(\d+(?:[.,]\d+)?)\s*m[²2])\s*$/i.exec(y.m);
+    if (yalnizAlan) { if (m) ayriAlan[m - 1] = Number((yalnizAlan[1] || yalnizAlan[2]).replace(',', '.')); continue; }
     if (!/[a-zçğıöşü]{2,}/i.test(y.m) || /^\s*[\d.,]+\s*m/i.test(y.m) || dogramaEtiketi(y.m)) continue;
     // Alan yazılı planlarda, alan bildirmeyen ad ancak aynı katmandaysa kabul edilir.
-    if (alanliPlan && !alanYazisi(y.m) && !alanKatmanlari.has(y.k)) continue;
-    if (m) yaziGruplari[m - 1].push({ h, m: y.m, y: y.y * olcek });
+    if (y.alan !== 'AD' && alanliPlan && !alanYazisi(y.m) && !alanKatmanlari.has(y.k)) continue;
+    if (m) yaziGruplari[m - 1].push({ h, nitelik: y.alan === 'AD', m: y.m, y: y.y * olcek });
   }
   mahaller.forEach((m, i) => {
-    const g = yaziGruplari[i];
+    const grup = yaziGruplari[i];
+    const adlar = grup.filter((t) => t.nitelik);
+    const g = adlar.length ? adlar : grup;
     if (!g.length) return;
     // Birden çok alan yazısı: açıklıkla birleşmiş mahaller (ör. giyinme odası
     // yatak odasına kapısız açılıyorsa). Adlar birleştirilir, alanlar toplanır.
@@ -543,13 +596,15 @@ export function planAnalizi(cizim, ayar = {}) {
  * ve yükseklik (m). Ölçüler santimetre yazılır.
  */
 export function dogramaEtiketi(metin) {
-  const m = /^\s*([A-ZÇĞİÖŞÜ]{1,3}\d{0,2})\s*[:=]\s*(\d{2,3})\s*[\/xX]\s*(\d{2,3})\s*$/.exec(String(metin || ''));
+  const m = /^\s*([A-ZÇĞİÖŞÜ]{1,3}\d{0,2})(?:\s*[:=]\s*|\s+)(\d{2,3})\s*[\/xX×]\s*(\d{2,3})\s*$/.exec(String(metin || ''));
+  if (m && !/[:=]/.test(metin) && !/^[KP]\d{2}$/.test(m[1])) return null;
   return m ? { kod: m[1], en: Number(m[2]) / 100, boy: Number(m[3]) / 100 } : null;
 }
 
 /** "BANYO ALAN :4,84" → { ad: 'BANYO', alan: 4.84 } (yoksa null). */
 export function alanYazisi(metin) {
-  const m = /^\s*(.*?[a-zçğıöşü]{2,}.*?)\s+ALAN\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(?:m[²2])?\s*$/i.exec(String(metin || ''));
+  const m = /^\s*(.*?[a-zçğıöşü]{2,}.*?)\s+(?:ALAN\s*[:=]?|A\s*[:=])\s*(\d+(?:[.,]\d+)?)\s*(?:m[²2])?\s*$/i.exec(String(metin || ''))
+    || /^\s*(.*?[a-zçğıöşü]{2,}.*?)\s+(\d+(?:[.,]\d+)?)\s*m[²2]\s*$/i.exec(String(metin || ''));
   return m ? { ad: m[1].trim(), alan: Number(m[2].replace(',', '.')) } : null;
 }
 
@@ -652,17 +707,14 @@ function halkalariKur(harita, V) {
  * Kapı boşluklarını kapatır: birbirine bakan, hizalı iki kısa duvar ucu
  * (kasa) arasına, boşluğun iki yüzünü kapatan çizgiler ekler.
  */
-function kapiBosluklariniKapat(parcalar, son, cizim, roller, olcek, A) {
+function kapiBosluklariniKapat(parcalar, son, duvarYollari, olcek, A) {
   const uclar = [];
-  for (const [katman, liste] of Object.entries(cizim.yollar || {})) {
-    if (roller[katman] !== 'duvar') continue;
-    for (const yol of liste) {
-      for (let i = 0; i + 3 < yol.length; i += 2) {
-        const x1 = yol[i] * olcek, y1 = yol[i + 1] * olcek, x2 = yol[i + 2] * olcek, y2 = yol[i + 3] * olcek;
-        const u = Math.hypot(x2 - x1, y2 - y1);
-        if (u < 0.05 || u > A.duvarEnCok) continue;
-        uclar.push({ x1, y1, x2, y2, u, ux: (x2 - x1) / u, uy: (y2 - y1) / u, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 });
-      }
+  for (const yol of duvarYollari) {
+    for (let i = 0; i + 3 < yol.length; i += 2) {
+      const x1 = yol[i] * olcek, y1 = yol[i + 1] * olcek, x2 = yol[i + 2] * olcek, y2 = yol[i + 3] * olcek;
+      const u = Math.hypot(x2 - x1, y2 - y1);
+      if (u < 0.05 || u > A.duvarEnCok) continue;
+      uclar.push({ x1, y1, x2, y2, u, ux: (x2 - x1) / u, uy: (y2 - y1) / u, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 });
     }
   }
   if (uclar.length > 60000) return;      // taranmış duvar gibi aşırı yoğun çizimde atla
@@ -698,7 +750,7 @@ function kapiBosluklariniKapat(parcalar, son, cizim, roller, olcek, A) {
       }
     }
   });
-  duvarUclariniUzat(parcalar, uclar, cizim, roller, olcek, A);
+  duvarUclariniUzat(parcalar, uclar, duvarYollari, olcek, A);
 }
 
 /**
@@ -711,16 +763,13 @@ function kapiBosluklariniKapat(parcalar, son, cizim, roller, olcek, A) {
  * Kolonlar bu ölçüte uymaz (yüzleri kısadır); T birleşimlerde karşı yüz
  * duvar kalınlığı kadar yakındır ve aralık dışında kalır.
  */
-function duvarUclariniUzat(parcalar, uclar, cizim, roller, olcek, A) {
+function duvarUclariniUzat(parcalar, uclar, duvarYollari, olcek, A) {
   const duvarlar = [];
-  for (const [katman, liste] of Object.entries(cizim.yollar || {})) {
-    if (roller[katman] !== 'duvar') continue;
-    for (const yol of liste) {
-      for (let i = 0; i + 3 < yol.length; i += 2) {
-        const x1 = yol[i] * olcek, y1 = yol[i + 1] * olcek, x2 = yol[i + 2] * olcek, y2 = yol[i + 3] * olcek;
-        const u = Math.hypot(x2 - x1, y2 - y1);
-        if (u > 0.005) duvarlar.push({ x1, y1, x2, y2, u });
-      }
+  for (const yol of duvarYollari) {
+    for (let i = 0; i + 3 < yol.length; i += 2) {
+      const x1 = yol[i] * olcek, y1 = yol[i + 1] * olcek, x2 = yol[i + 2] * olcek, y2 = yol[i + 3] * olcek;
+      const u = Math.hypot(x2 - x1, y2 - y1);
+      if (u > 0.005) duvarlar.push({ x1, y1, x2, y2, u });
     }
   }
   if (duvarlar.length > 200000) return;
