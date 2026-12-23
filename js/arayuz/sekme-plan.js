@@ -15,7 +15,9 @@
 
 import { kacis, sayi } from './ortak.js';
 import { dxfOku, dxfMetniCoz } from '../cekirdek/dxf-oku.js';
-import { planAnalizi, varsayilanAyar, komsulukBul, ROLLER, BIRIMLER } from '../cekirdek/plan-analiz.js';
+import {
+  planAnalizi, varsayilanAyar, komsulukBul, rolTahmini, saggBlokRolu, ROLLER, BIRIMLER,
+} from '../cekirdek/plan-analiz.js';
 import {
   ETIKET_TURLERI, planAyari, adlariUygula, mahalAdiVer, etiketEkle, etiketSil,
   etiketKonumu, etiketMahalleri, yetimEtiketleriAyikla,
@@ -34,8 +36,10 @@ const G = {
 const ETIKET_RENKLERI = { ID: '#e8590c', DD: '#1971c2', DOS: '#2f9e44' };
 const MAHAL_RENKLERI = ['rgba(77,171,247,.16)', 'rgba(105,219,124,.16)', 'rgba(255,212,59,.18)',
   'rgba(218,119,242,.14)', 'rgba(255,146,43,.14)', 'rgba(56,217,169,.16)'];
+// Arkadan öne çizim sırası. Türü belirsiz doğrama için nötr çizgi.
 const ROL_CIZGISI = {
   diger: { renk: '#b9bec7', kalinlik: 0.7 },
+  sagg: { renk: '#596c7b', kalinlik: 1 },
   kapi: { renk: '#8d6e63', kalinlik: 0.9 },
   pencere: { renk: '#1c7ed6', kalinlik: 1.1 },
   duvar: { renk: '#111418', kalinlik: 1.4 },
@@ -174,7 +178,8 @@ export function ciz(durum) {
 
       <details class="kart plan-kart"${duvarYok ? ' open' : ''}>
         <summary class="plan-kart-baslik">Katmanlar <span class="soluk">(${Object.keys(p.roller || {}).length})</span></summary>
-        <p class="soluk plan-not">Mahaller <b>Duvar</b>, <b>Kapı</b> ve <b>Pencere</b> katmanlarındaki çizgilerden bulunur.</p>
+        <p class="soluk plan-not"><b>SAGG</b> aynı katmandaki kapı ve pencereleri blok adına göre ayırır.
+          Kapılar kahverengi, pencereler mavi çizilir. Katman rolünü elle değiştirebilirsiniz.</p>
         ${katmanListesi(p)}
       </details>
 
@@ -267,7 +272,7 @@ function etiketListesi(durum, analiz) {
 }
 
 function katmanListesi(p) {
-  const sira = { duvar: 0, pencere: 1, kapi: 2, diger: 3, gizle: 4 };
+  const sira = { duvar: 0, sagg: 1, pencere: 2, kapi: 3, diger: 4, gizle: 5 };
   const adlar = Object.keys(p.roller || {}).sort((a, b) =>
     (sira[p.roller[a]] - sira[p.roller[b]]) || (G.cizim.katmanlar[b]?.yol || 0) - (G.cizim.katmanlar[a]?.yol || 0));
   return `<div class="plan-katmanlar">${adlar.map((ad) => `
@@ -294,19 +299,39 @@ function mahalTablosu(analiz, H) {
 
 /* ── Tuval ─────────────────────────────────────────────────────────── */
 
+// Yalnızca gösterim içindir. Analize girmeyen görünüş ve çok durumlu
+// aileler de çizimde kalır. SG-DONATI üzerinde yalnız kapı yayını göster.
+function saggCizgiRolu(temel, blok, coklu) {
+  const rol = blok ? saggBlokRolu(blok) : temel;
+  if (temel === 'gizle' && rol !== 'kapi') return 'gizle';
+  if (blok && coklu.has(blok)) return 'sagg';
+  if (!rol || rol === 'gorunus') return 'diger';
+  return rol;
+}
+
 function katmanYollariAl(durum) {
   const olcek = Number(durum.plan.olcek) || 1;
-  const anahtar = `${G.surum}|${olcek}`;
+  const roller = durum.plan.roller || {};
+  const anahtar = `${G.surum}|${olcek}|${JSON.stringify(roller)}`;
   if (G.katmanAnahtari !== anahtar || !G.katmanYollari) {
-    G.katmanYollari = new Map();
+    const yollar = new Map();
+    const coklu = new Set(G.cizim.cokluAileler || []);
     for (const [katman, liste] of Object.entries(G.cizim.yollar)) {
-      const yol = new Path2D();
-      for (const n of liste) {
+      const secim = roller[katman] || 'diger';
+      if (secim === 'gizle') continue;
+      const otomatik = secim === 'sagg';
+      const temel = otomatik ? rolTahmini(katman) : secim;
+      const bloklar = G.cizim.yolBloklari?.[katman];
+      for (const [i, n] of liste.entries()) {
+        const rol = otomatik ? saggCizgiRolu(temel, bloklar?.[i], coklu) : secim;
+        if (rol === 'gizle') continue;
+        if (!yollar.has(rol)) yollar.set(rol, new Path2D());
+        const yol = yollar.get(rol);
         yol.moveTo(n[0] * olcek, n[1] * olcek);
-        for (let i = 2; i < n.length; i += 2) yol.lineTo(n[i] * olcek, n[i + 1] * olcek);
+        for (let j = 2; j < n.length; j += 2) yol.lineTo(n[j] * olcek, n[j + 1] * olcek);
       }
-      G.katmanYollari.set(katman, yol);
     }
+    G.katmanYollari = yollar;
     G.katmanAnahtari = anahtar;
   }
   return G.katmanYollari;
@@ -372,10 +397,12 @@ function tuvaliCiz(ctx, w, h, g, durum, analiz, k = 1) {
 
   const yollar = katmanYollariAl(durum);
   ctx.lineJoin = 'round';
-  for (const rol of ['diger', 'kapi', 'pencere', 'duvar']) {
-    ctx.strokeStyle = ROL_CIZGISI[rol].renk;
-    ctx.lineWidth = ROL_CIZGISI[rol].kalinlik * px;
-    for (const [katman, yol] of yollar) if ((durum.plan.roller[katman] || 'diger') === rol) ctx.stroke(yol);
+  for (const [rol, stil] of Object.entries(ROL_CIZGISI)) {
+    const yol = yollar.get(rol);
+    if (!yol) continue;
+    ctx.strokeStyle = stil.renk;
+    ctx.lineWidth = stil.kalinlik * px;
+    ctx.stroke(yol);
   }
 
   ctx.strokeStyle = '#e03131';
