@@ -254,7 +254,7 @@ function ayiriciRaporu(p, a, indeks, toplam) {
       <div><b>Hedef sınıf</b><span>${kacis(p.hedefSinif)} sınıfı (asgari ${kacis(asgari)})</span></div>
       <div><b>Kaynak mekân</b><span>${kacis(d?.kaynakMekan?.ad || '—')}</span></div>
       <div><b>Alıcı mekân</b><span>${kacis(d?.aliciMekan?.ad || '—')}</span></div>
-      <div><b>Gereksinim tablosu</b><span>${kacis(d?.tabloAdi || '—')}${d?.komsuluk
+      <div class="genis"><b>Gereksinim tablosu</b><span>${kacis(d?.tabloAdi || '—')}${d?.komsuluk
         ? ` · ${kacis(d.komsuluk.kaynak)} → ${kacis(d.komsuluk.alici)}` : ''}</span></div>
     </div>
 
@@ -289,7 +289,7 @@ function ayiriciRaporu(p, a, indeks, toplam) {
     </p>` : ''}
     <div class="canli-model yazdirma-goster">
       <div class="canli-model-baslik"><span class="canli-model-nokta"></span> Canlı 3B model</div>
-      <div style="padding:6px">${odaSVG(geo, { oda1Adi, oda2Adi, genislik: 720, yukseklik: 320 })}</div>
+      <div style="padding:6px">${odaSVG(geo, { oda1Adi, oda2Adi, genislik: 720, yukseklik: 250, dar: true })}</div>
     </div>` : `
     <div class="rapor-kunye-tablo">
       <div><b>Ayırıcı elemanın ortak alanı S</b><span>${sayi(a.kayit.S)} m²</span></div>
@@ -512,7 +512,7 @@ function darbeSemasi(k) {
     <div class="canli-model yazdirma-goster">
       <div class="canli-model-baslik"><span class="canli-model-nokta"></span> Canlı 3B model</div>
       <div style="padding:6px">${odaSVG(cizim, {
-        oda1Adi, oda2Adi, genislik: 720, yukseklik: 330,
+        oda1Adi, oda2Adi, genislik: 720, yukseklik: 260, dar: true,
       })}</div>
     </div>`;
 }
@@ -679,7 +679,7 @@ function cepheRaporu(p, x, indeks) {
     ${boyutMi ? `
     <div class="canli-model yazdirma-goster">
       <div class="canli-model-baslik"><span class="canli-model-nokta"></span> Mahal şeması</div>
-      <div style="padding:6px">${cepheSVG(c, { mekanAdi, genislik: 720, yukseklik: 330 })}</div>
+      <div style="padding:6px">${cepheSVG(c, { mekanAdi, genislik: 720, yukseklik: 260, dar: true })}</div>
     </div>` : ''}
 
     <h2>2. Cephe bileşenleri</h2>

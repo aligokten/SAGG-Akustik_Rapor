@@ -1,5 +1,6 @@
 /**
- * sayfa-numaralari.js — İçindekiler sayfa numaralarını ölçerek doldurur.
+ * sayfa-numaralari.js — Raporu A4 kâğıtlara dizer; sayfa numaralarını ve
+ * içindekileri doldurur.
  *
  * Bir bölümün kaç kâğıda basılacağı ekrandan okunamaz: yazdırma biçemleri
  * düzeni gerçekten değiştirir (tablo yazı boyu 10,5 px'e iner, `.tablo-sar`
@@ -61,62 +62,151 @@ function yazdirmaKurallariniAc() {
 }
 
 /**
- * Bir bloğun yazdırmada bölünmeden durup duramayacağı.
- *
- * `break-inside: avoid` yalnızca blok BİR SAYFAYA SIĞIYORSA geçerlidir;
- * sayfadan uzun bir bloğu tarayıcı yine de böler.
- */
-function bolunmezMi(bicem, h) {
-  return h <= A4_YAZILABILIR_YUKSEKLIK && bicem.breakInside === 'avoid';
-}
-
-/**
  * Bir bölümün içeriğini "atom"lara ayırır.
  *
- * Atom, sayfaya sığan en dış bloktur; sayfadan uzun bir blok varsa onun
- * çocuklarına inilir, çünkü tarayıcı da onu çocukları hizasından böler.
- * Her atomun bölüm başına göre KONUMU kaydedilir — yükseklikleri toplamak
- * yerine konum kullanmak zorunludur: `getBoundingClientRect()` kenar
- * boşluklarını (margin) içermez ve daralan boşluklarla birlikte toplam,
- * gerçek yükseklikten yüzlerce piksel sapar (ölçülen bir örnekte
- * çocuk toplamı 1754 px iken bölümün gerçek yüksekliği 2058 px'ti).
+ * Atom, sayfaya sığan en dış bloktur; sayfadan uzun bir kap varsa onun
+ * çocuklarına inilir. Tablo da bir atomdur, ama satırları ayrıca tutulur:
+ * gerektiğinde satır arasından bölünebilir. Her atomun bölüm başına göre
+ * KONUMU kaydedilir — yükseklikleri toplamak yerine konum kullanmak
+ * zorunludur: `getBoundingClientRect()` kenar boşluklarını (margin) içermez
+ * ve daralan boşluklarla birlikte toplam, gerçek yükseklikten yüzlerce
+ * piksel sapar.
  */
 function atomlar(kap, bolumUst, liste = []) {
   for (const c of Array.from(kap.children)) {
     const r = c.getBoundingClientRect();
     if (r.height <= 0) continue;
-    if (r.height > A4_YAZILABILIR_YUKSEKLIK && c.children.length > 0) {
+    const bicem = getComputedStyle(c);
+    if (bicem.position === 'absolute') continue;
+    const tablo = c.matches('table') ? c : c.matches('.tablo-sar') ? c.querySelector('table') : null;
+    if (!tablo && r.height > A4_YAZILABILIR_YUKSEKLIK - serit
+        && c.children.length > 0 && bicem.display === 'block') {
       atomlar(c, bolumUst, liste);
       continue;
     }
-    const bicem = getComputedStyle(c);
-    liste.push({
-      el: c,
-      ust: r.top - bolumUst,
-      h: r.height,
-      bolunmez: bolunmezMi(bicem, r.height),
-      sonrakiyle: bicem.breakAfter === 'avoid',
-    });
+    const atom = {
+      el: c, ust: r.top - bolumUst, h: r.height,
+      sonrakiyle: bicem.breakAfter === 'avoid' || c.matches('.rapor-altbilgi'),
+      altbilgi: c.matches('.rapor-altbilgi'),
+    };
+    if (tablo) {
+      atom.basH = tablo.tHead?.getBoundingClientRect().height || 0;
+      atom.satirlar = Array.from(tablo.tBodies).flatMap((t) => Array.from(t.rows)).map((el) => {
+        const q = el.getBoundingClientRect();
+        return { el, ust: q.top - bolumUst, h: q.height };
+      });
+    }
+    liste.push(atom);
   }
   return liste;
 }
 
 /**
- * Bir bölümün kaç kâğıda basılacağı ve kaydırma noktaları.
+ * Atomları kâğıtlara dizer. DOM'a dokunmaz; testlerle sınanır.
  *
- * Blokların doğal konumları üzerinden sayfalama benzetilir: sayfa sınırında
- * bölünemeyen bir blok, sınırın ötesine "itilir" ve bu itme sonraki bütün
- * blokları kaydırır. Sonuçta bölümün kaydırma sonrası toplam yüksekliği
- * sayfa yüksekliğine bölünerek kâğıt sayısı bulunur.
+ * Kural: hiçbir atom alt şeride (QR ve sayfa numarası) giremez. Sığmayan
+ * blok sonraki kâğıdın başına itilir; bu itme sonraki bütün blokları kaydırır.
+ *   - `sonrakiyle` (başlık) ardından gelenle birlikte taşınır.
+ *   - Altbilgi hiçbir zaman kâğıda tek başına düşmez: kendinden önceki
+ *     bölümü ya da tablonun son satırlarını yanında götürür.
+ *   - Tablo, `bol` açıksa ya da bir kâğıda sığmıyorsa satır arasından
+ *     bölünür; sütun başlığı yeni kâğıtta yinelenir (`basH`).
  *
- * `kaydirmalar`, itmelerin nerede ve ne kadar olduğunu tutar. Basılı konum
- * ile DOM konumu arasındaki bağ budur:
- *
- *     basiliY(domY) = domY + Σ miktar   (nokta ≤ domY olan kaydırmalar)
- *
- *
- * @returns {{kagit:number, kaydirmalar:Array<{nokta:number,miktar:number}>}}
+ * @param {Array<{ust:number,h:number,sonrakiyle?:boolean,altbilgi?:boolean,
+ *   basH?:number,satirlar?:Array<{ust:number,h:number}>}>} liste
+ * @returns {{kagit:number, bolunen:number,
+ *   kaydirmalar:Array<{atom:number, satir:number|null, miktar:number, sayfa:number}>}}
  */
+export function sayfala(liste, { sayfa, altSerit, bol = false }) {
+  const kaydirmalar = [];
+  const dolum = sayfa - altSerit;
+  let k = 0;
+  let bolunen = 0;
+  let sonIten = -1;      // itme yapılan son atom; altbilgi bunun gerisine gidemez
+
+  const kagitNo = (y) => Math.floor((y + 0.5) / sayfa);
+  const it = (atom, satir, y, basH = 0) => {
+    const no = kagitNo(y) + 1;
+    const miktar = no * sayfa - y;
+    kaydirmalar.push({ atom, satir, miktar, sayfa: no });
+    k += miktar + basH;
+    sonIten = atom;
+  };
+  const bolunur = (a) => (a.satirlar?.length || 0) >= 2
+    && (a.h > dolum || (bol && a.satirlar.length >= 5));
+  /** Atomun kâğıtta kalabilmesi için sığması gereken en küçük parçasının altı. */
+  const enAz = (a) => (bolunur(a) ? a.satirlar[1].ust + a.satirlar[1].h : a.ust + a.h);
+
+  for (let i = 0; i < liste.length; i += 1) {
+    const a = liste[i];
+    let j = i;
+    while (liste[j].sonrakiyle && liste[j + 1]) j += 1;
+    let taban = enAz(liste[j]);
+    if (taban - a.ust > dolum) taban = enAz(a);
+
+    const ust = a.ust + k;
+    const sinir = kagitNo(ust) * sayfa + dolum;
+    const basta = ust - kagitNo(ust) * sayfa < 1;
+    if (taban + k > sinir + 0.5 && !basta) {
+      if (a.altbilgi) altbilgiyiIt(i, taban);
+      else it(i, null, ust);
+    }
+
+    if (!bolunur(a)) continue;
+    let bolundu = false;
+    for (let r = 0; r < a.satirlar.length; r += 1) {
+      const s = a.satirlar[r];
+      const y = s.ust + k;
+      if (r === 0 || s.h > dolum || y + s.h <= kagitNo(y) * sayfa + dolum + 0.5) continue;
+      // Son satır tek başına kalmasın.
+      const q = r === a.satirlar.length - 1 && r > 2 ? r - 1 : r;
+      it(i, q, a.satirlar[q].ust + k, a.basH || 0);
+      bolundu = true;
+    }
+    if (bolundu) bolunen += 1;
+  }
+
+  /** Altbilgiyi, önündeki içerikten anlamlı bir parçayla birlikte iter. */
+  function altbilgiyiIt(i, taban) {
+    let j = i;
+    while (j - 1 > sonIten && taban - liste[j - 1].ust <= dolum * 0.5) {
+      j -= 1;
+      if (liste[j].sonrakiyle) break;      // bölüm başlığına ulaşıldı
+    }
+    const onceki = liste[i - 1];
+    if (j === i && onceki?.satirlar?.length >= 6) {
+      const r = onceki.satirlar.length - 3;
+      const y = onceki.satirlar[r].ust + k;
+      if (kagitNo(y) === kagitNo(liste[i].ust + k)) {
+        it(i - 1, r, y, onceki.basH || 0);
+        bolunen += 1;
+        return;
+      }
+    }
+    it(j, null, liste[j].ust + k);
+  }
+
+  const son = liste.length ? Math.max(...liste.slice(-3).map((a) => a.ust + a.h)) + k : 0;
+  return { kagit: Math.max(1, Math.floor((son - 1) / sayfa) + 1), bolunen, kaydirmalar };
+}
+
+/**
+ * Dizgi seçenekleri arasından en az kâğıt tutanı, eşitlikte en rahat okunanı
+ * seçer. Tabloyu bölmek, dizgiyi bir buçuk kademe sıkmaya denk sayılır.
+ */
+export function enIyiDizgi(secenekler) {
+  const bedel = (x) => x.sik + (x.bolunen ? 1.5 : 0);
+  return secenekler.reduce((en, x) => (!en || x.kagit < en.kagit
+    || (x.kagit === en.kagit && bedel(x) < bedel(en)) ? x : en), null);
+}
+
+/** Sıkılık kademeleri: css/stil.css → `.rapor.sik-1` … `.sik-3` (yalnızca baskı). */
+const SIKLIK = [0, 1, 2, 3];
+
+function sikligiAyarla(bolum, n) {
+  for (const x of SIKLIK) bolum.classList.toggle(`sik-${x}`, x > 0 && x === n);
+}
+
 /**
  * Kapak sayfaları sabit ölçülü, tek kâğıtlık tasarımlardır; ölçülmezler.
  * (Alt kenar boşlukları sıfır olduğu için yükseklikleri öteki sayfalardan
@@ -124,42 +214,32 @@ function atomlar(kap, bolumUst, liste = []) {
  */
 const TEK_KAGIT = new Set(['kapak', 'arkaKapak']);
 
-function sayfaBilgisi(bolum) {
-  if (TEK_KAGIT.has(bolum.dataset.bolumId)) return { kagit: 1, kaydirmalar: [] };
-  const bolumUst = bolum.getBoundingClientRect().top;
-  const liste = atomlar(bolum, bolumUst);
-  const yukseklik = bolum.getBoundingClientRect().height;
-  if (!liste.length) {
-    return { kagit: Math.max(1, Math.ceil(yukseklik / A4_YAZILABILIR_YUKSEKLIK)), kaydirmalar: [] };
-  }
-
-  const kaydirmalar = [];
-  let kaydirma = 0;
-  for (let i = 0; i < liste.length; i += 1) {
-    const a = liste[i];
-    const ust = a.ust + kaydirma;
-
-    // `break-after: avoid` taşıyan blok (ör. başlık), ardından geleni de
-    // yanında taşır; sığma sınaması ikisi birlikte yapılır.
-    let taban = ust + a.h;
-    if (a.sonrakiyle && liste[i + 1]) taban = liste[i + 1].ust + kaydirma + liste[i + 1].h;
-
-    const sayfaSonu = (Math.floor(ust / A4_YAZILABILIR_YUKSEKLIK) + 1) * A4_YAZILABILIR_YUKSEKLIK;
-    // İçeriğin girebileceği son nokta: sayfa sonu eksi numara şeridi.
-    const dolumSonu = sayfaSonu - serit;
-    const birim = taban - ust;
-    const bolunemez = a.bolunmez || (a.sonrakiyle && birim <= A4_YAZILABILIR_YUKSEKLIK);
-
-    if (taban > dolumSonu && bolunemez && birim <= A4_YAZILABILIR_YUKSEKLIK) {
-      const miktar = sayfaSonu - ust;   // blok, sonraki sayfanın başına iner
-      kaydirmalar.push({ el: a.el, miktar });
-      kaydirma += miktar;
+/**
+ * Her bölüm için en uygun dizgiyi bulur ve uygular.
+ *
+ * Bütün bölümler aynı anda aynı kademeye alınır; böylece bölüm sayısından
+ * bağımsız olarak kademe başına tek bir düzen hesabı yapılır.
+ */
+function dizgileriBul(bolumler) {
+  const secenekler = new Map(bolumler.map((b) => [b, []]));
+  const olculecek = bolumler.filter((bolum) => !TEK_KAGIT.has(bolum.dataset.bolumId));
+  for (const sik of SIKLIK) {
+    for (const b of olculecek) sikligiAyarla(b, sik);
+    for (const b of olculecek) {
+      const liste = atomlar(b, b.getBoundingClientRect().top);
+      for (const bol of [false, true]) {
+        const d = sayfala(liste, { sayfa: A4_YAZILABILIR_YUKSEKLIK, altSerit: serit, bol });
+        secenekler.get(b).push({ ...d, sik, liste });
+      }
     }
   }
-  return {
-    kagit: Math.max(1, Math.ceil((yukseklik + kaydirma) / A4_YAZILABILIR_YUKSEKLIK)),
-    kaydirmalar,
-  };
+  const sonuc = new Map();
+  for (const b of bolumler) {
+    const en = enIyiDizgi(secenekler.get(b)) || { kagit: 1, kaydirmalar: [], sik: 0, liste: [] };
+    sikligiAyarla(b, en.sik);
+    sonuc.set(b, en);
+  }
+  return sonuc;
 }
 
 /** Kapak sayfaları numaralanmaz. */
@@ -167,33 +247,69 @@ export const NUMARASIZ = new Set(['kapak', 'arkaKapak']);
 
 /** Önceki turdan kalan dolgu ve numaraları siler (ölçüm bunlarsız yapılmalı). */
 function izleriSil(kok) {
-  for (const el of kok.querySelectorAll('.sayfa-dolgu, .sayfa-no, .sayfa-qr-yer')) el.remove();
+  for (const el of kok.querySelectorAll('.sayfa-dolgu, .sayfa-satir, .sayfa-no, .sayfa-qr-yer')) el.remove();
+  for (const el of kok.querySelectorAll('.tablo-bolundu')) el.classList.remove('tablo-bolundu');
 }
 
 /**
- * Sayfa numaralarını kâğıtların SAĞ ALT köşesine yerleştirir.
+ * İtmelerin olacağı yere, tam o yükseklikte dolgu koyar.
  *
- * Numarayı doğru yere koymanın önünde tek bir engel vardı: bir blok sayfa
- * sonunda bölünemeyip aşağı itildiğinde, kâğıdın alt kısmı boş kalır ama o
- * boşluğun DOM'da KARŞILIĞI YOKTUR — oraya mutlak konumla ulaşılamaz
- * (denendi: numaralar sayfa ortasında kalıyordu).
+ * Bir blok aşağı itildiğinde kâğıdın altında kalan boşluğun DOM'da KARŞILIĞI
+ * YOKTUR ve oraya mutlak konumla ulaşılamaz. Dolgu bu boşluğu gerçekten var
+ * eder: blok ineceği yere doğal olarak iner, DOM konumu ile basılı konum
+ * birebir örtüşür ve numaralar sayfa yüksekliğinin katlarına konabilir.
  *
- * Çözüm, boşluğu gerçekten var etmek: itmenin olacağı yere tam o yükseklikte
- * bir dolgu bloğu konur. Böylece blok zaten ineceği yere doğal olarak iner —
- * sayfalama değişmez — ve DOM konumu ile basılı konum birebir örtüşür.
- * Numaralar artık sayfa yüksekliğinin katlarına konabilir.
+ * Dolgu, komşu blokların birbirine geçen kenar boşluklarını ayırdığı için
+ * sonraki blok birkaç piksel sapar; yükseklik ölçülerek düzeltilir.
+ * `sira`. itme bütün bölümlerde birlikte işlenir (tek düzen hesabı).
  */
-function numaralariYerlestir(bolum, ilkSayfa, bilgi, qrSablonu = null) {
-  for (const k of bilgi.kaydirmalar) {
-    const dolgu = document.createElement('div');
-    dolgu.className = 'sayfa-dolgu';
-    dolgu.style.height = `${k.miktar}px`;
-    k.el.parentElement.insertBefore(dolgu, k.el);
+function dolgulariKoy(dizgiler) {
+  const enCok = Math.max(0, ...Array.from(dizgiler.values(), (d) => d.kaydirmalar.length));
+  for (let sira = 0; sira < enCok; sira += 1) {
+    const konan = [];
+    for (const [bolum, d] of dizgiler) {
+      const k = d.kaydirmalar[sira];
+      if (!k) continue;
+      const atom = d.liste[k.atom];
+      let boy, hedef;
+      if (k.satir === null) {
+        boy = document.createElement('div');
+        boy.className = 'sayfa-dolgu';
+        hedef = atom.el;
+        hedef.parentElement.insertBefore(boy, hedef);
+      } else {
+        const satir = atom.satirlar[k.satir].el;
+        const dolgu = document.createElement('tr');
+        dolgu.className = 'sayfa-satir';
+        boy = document.createElement('td');
+        boy.colSpan = 99;
+        dolgu.appendChild(boy);
+        satir.parentElement.insertBefore(dolgu, satir);
+        hedef = satir;
+        for (const b of Array.from(satir.closest('table').tHead?.rows || [])) {
+          const kopya = b.cloneNode(true);
+          kopya.classList.add('sayfa-satir');
+          satir.parentElement.insertBefore(kopya, satir);
+          if (hedef === satir) hedef = kopya;
+        }
+        atom.el.classList.add('tablo-bolundu');
+      }
+      boy.style.height = `${k.miktar}px`;
+      konan.push({ bolum, boy, hedef, k });
+    }
+    const sapmalar = konan.map(({ bolum, hedef, k }) => k.sayfa * A4_YAZILABILIR_YUKSEKLIK
+      - (hedef.getBoundingClientRect().top - bolum.getBoundingClientRect().top));
+    konan.forEach(({ boy, k }, i) => {
+      boy.style.height = `${Math.max(0, k.miktar + sapmalar[i])}px`;
+    });
   }
+}
 
+/** Sayfa numaralarını (ve QR'ı) kâğıtların alt şeridine yerleştirir. */
+function numaralariYerlestir(bolum, ilkSayfa, kagit, qrSablonu = null) {
   if (NUMARASIZ.has(bolum.dataset.bolumId)) return;
 
-  for (let i = 1; i <= bilgi.kagit; i += 1) {
+  for (let i = 1; i <= kagit; i += 1) {
     const el = document.createElement('div');
     el.className = 'sayfa-no';
     el.textContent = String(ilkSayfa + i - 1);
@@ -240,12 +356,14 @@ function olc(kok) {
   try {
     // Ölçüm önceki turun dolgularından arınmış düzende yapılmalı.
     izleriSil(kok);
+    const dizgiler = dizgileriBul(bolumler);
+    dolgulariKoy(dizgiler);
     let imlec = 1;
     for (const b of bolumler) {
       sayfalar.set(b.dataset.bolumId, imlec);
-      const bilgi = sayfaBilgisi(b);
-      numaralariYerlestir(b, imlec, bilgi, qrSablonu);
-      imlec += bilgi.kagit;
+      const { kagit } = dizgiler.get(b);
+      numaralariYerlestir(b, imlec, kagit, qrSablonu);
+      imlec += kagit;
     }
   } finally {
     kapsayici.style.width = eskiGenislik;

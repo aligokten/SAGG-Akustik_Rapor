@@ -480,7 +480,7 @@ details > *:last-child{margin-bottom:12px}
  * Konumları yazdırma düzenine göre hesaplanır (arayuz/sayfa-numaralari.js);
  * ekrandaki akışta yanlış yerlere düşer ve dolgular koca boşluklar açardı.
  */
-.sayfa-no, .sayfa-dolgu, .sayfa-qr-yer{ display:none }
+.sayfa-no, .sayfa-dolgu, .sayfa-satir, .sayfa-qr-yer{ display:none }
 
 /* Doğrulama QR'ı (sayfa alt bilgisi): yalnızca baskıda, sol alt köşede. */
 .sayfa-qr{ display:flex; align-items:center; gap:7px }
@@ -972,6 +972,52 @@ table.icindekiler .ic-sayfa{
   /* Sayfa numaraları ve dolgular bu kutuya göre konumlanır. */
   .rapor{border:0; padding:0; box-shadow:none; max-width:none; position:relative}
   .sayfa-dolgu{ display:block }
+  /* Bölünen tabloda sayfa sonu boşluğu ve yinelenen sütun başlığı. Başlığı
+     tarayıcı ayrıca yinelemesin: ölçülen düzen ile basılan düzen ayrışır. */
+  .sayfa-satir{ display:table-row }
+  .sayfa-satir > td{ padding:0 !important; border:0 !important }
+  .tablo-bolundu{ border-color:transparent }
+  .rapor thead{ display:table-row-group }
+  .rapor-kunye-tablo .genis{ grid-column:span 2 }
+
+  /*
+   * SIKILIK KADEMELERİ — her bölüm için arayuz/sayfa-numaralari.js seçer:
+   * kâğıt sayısını azaltmıyorsa bölüm sıkılmaz. En sıkı kademede de tablo
+   * yazısı 9,5 px'in (≈7 pt) altına inmez.
+   */
+  .rapor.sik-1 :is(th,td){ padding:6px 11px }
+  .rapor.sik-1 h2{ margin-top:18px }
+  .rapor.sik-1 .rapor-altbilgi{ margin-top:16px; padding-top:8px }
+  .rapor.sik-1 .rapor-sekil img{ max-height:770px }
+  .rapor.sik-1 .sekil-izgara .rapor-sekil img{ max-height:330px }
+  .rapor.sik-1 .rapor-sekil.belge-gorsel img{ max-height:710px }
+
+  .rapor:is(.sik-2,.sik-3) :is(th,td){ padding:4px 10px }
+  .rapor:is(.sik-2,.sik-3) h2{ margin-top:13px; padding-bottom:4px; font-size:14px }
+  .rapor:is(.sik-2,.sik-3) .tablo-sar{ margin:8px 0 }
+  .rapor:is(.sik-2,.sik-3) > p:not(.rapor-kategori,.rapor-lisans){ font-size:11.5px !important; margin-bottom:5px }
+  .rapor:is(.sik-2,.sik-3) .rapor-antet{ padding-bottom:8px }
+  .rapor:is(.sik-2,.sik-3) .rapor-kategori{ margin-top:8px }
+  .rapor:is(.sik-2,.sik-3) .sonuc-serit{ margin:8px 0 }
+  .rapor:is(.sik-2,.sik-3) .sonuc-serit .hucre{ padding:7px 13px; gap:2px }
+  .rapor:is(.sik-2,.sik-3) .rapor-kunye-tablo{ font-size:11.5px; gap:3px 20px; margin:8px 0 }
+  .rapor:is(.sik-2,.sik-3) .rapor-kunye-tablo div{ padding:3px 0 }
+  .rapor:is(.sik-2,.sik-3) .canli-model{ margin:8px 0 }
+  .rapor:is(.sik-2,.sik-3) .canli-model-baslik{ padding:5px 12px; font-size:11px }
+  .rapor:is(.sik-2,.sik-3) .canli-model svg{ display:block; width:100%; height:215px }
+  .rapor:is(.sik-2,.sik-3) .katman-seridi{ height:24px; margin-bottom:8px }
+  .rapor:is(.sik-2,.sik-3) .rapor-altbilgi{ margin-top:10px; padding-top:6px }
+  .rapor:is(.sik-2,.sik-3) .rapor-sekil img{ max-height:720px }
+  .rapor:is(.sik-2,.sik-3) .sekil-izgara .rapor-sekil img{ max-height:305px }
+  .rapor:is(.sik-2,.sik-3) .rapor-sekil.belge-gorsel img{ max-height:660px }
+
+  .rapor.sik-3 table{ font-size:9.5px }
+  .rapor.sik-3 :is(th,td){ padding:2.5px 9px }
+  .rapor.sik-3 h1{ font-size:18px }
+  .rapor.sik-3 h2{ margin-top:10px; font-size:13px }
+  .rapor.sik-3 > p:not(.rapor-kategori,.rapor-lisans){ font-size:10.5px !important }
+  .rapor.sik-3 .rapor-kunye-tablo{ font-size:10.5px }
+  .rapor.sik-3 .canli-model svg{ height:185px }
   .sayfa-qr-yer{ display:block; position:absolute; left:0 }
   .sayfa-no{
     display:block; position:absolute; right:0;
@@ -1014,8 +1060,9 @@ table.icindekiler .ic-sayfa{
   /* Ölçüt sütunundaki asgari genişlik, tabloyu kâğıttan taşıran etkendi. */
   .belge-olcut{ min-width:0 !important; }
   .yazdirma-goster{break-inside:avoid}
-  h2{break-after:avoid}
+  h2,h3,.katman-seridi{break-after:avoid}
   /* Lisans bloğu sayfaya bölünmesin; ekrandaki dolgu zemin baskıda gereksiz. */
+  .rapor-altbilgi{break-inside:avoid; break-after:avoid}
   .rapor-lisans{break-inside:avoid; background:transparent !important; font-size:8.5px}
 }
 

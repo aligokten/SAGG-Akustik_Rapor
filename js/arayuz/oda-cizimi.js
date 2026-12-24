@@ -80,6 +80,13 @@ function ortakBicem() {
     .oda-svg .ses-kaynagi .sk-hale { fill: #e0483c; fill-opacity: .12; }`;
 }
 
+/**
+ * Rapor için dar üst/alt pay (px): üstte yalnızca simge halesi, altta ölçü
+ * etiketi ve açıklama satırı kadar yer. Ekrandaki şema döndürüldüğü için
+ * orada geniş pay kalır.
+ */
+const DAR_BOSLUK = [26, 50];
+
 /** Şemada gösterilen ölçüyü Türkçe biçimde yazar (bir ondalık). */
 function olcuMetni(deger) {
   return `${Number(deger).toFixed(1).replace('.', ',')} m`;
@@ -137,6 +144,7 @@ function kutuKoseleri(proj, ofsetX, boyut) {
  * @param {string} [opts.oda2Adi]
  * @param {number} [opts.genislik]  SVG viewBox genişliği (px)
  * @param {number} [opts.yukseklik] SVG viewBox yüksekliği (px)
+ * @param {boolean} [opts.dar] Üst/alt boşluğu kıs (rapor)
  * @param {number} [opts.donusAcisiDeg] İzometrik azimut açısı (derece, varsayılan 30)
  * @returns {string} <svg>…</svg> biçiminde işaretleme; geometri geçersizse ''
  */
@@ -150,7 +158,7 @@ export function odaSVG(geometriHam, opts = {}) {
 
   const {
     oda1Adi = 'Kaynak mekân', oda2Adi = 'Alıcı mekân',
-    genislik = 640, yukseklik = 420, donusAcisiDeg = 30,
+    genislik = 640, yukseklik = 420, donusAcisiDeg = 30, dar = false,
   } = opts;
 
   const proj = projeksiyonUret(donusAcisiDeg);
@@ -258,11 +266,12 @@ export function odaSVG(geometriHam, opts = {}) {
   // Ölçü etiketleri kutunun dışına taştığı için kenar payı geniş tutulur;
   // aksi hâlde "H 2,6 m" gibi etiketler viewBox dışına çıkıp kırpılır.
   const kenarBosluk = 74;
+  const [ustB, altB] = dar ? DAR_BOSLUK : [kenarBosluk, kenarBosluk];
   const olcekX = (genislik - 2 * kenarBosluk) / Math.max(0.01, maxX - minX);
-  const olcekY = (yukseklik - 2 * kenarBosluk) / Math.max(0.01, maxY - minY);
+  const olcekY = (yukseklik - ustB - altB) / Math.max(0.01, maxY - minY);
   const olcek = Math.min(olcekX, olcekY);
   const kaydirX = kenarBosluk + (genislik - 2 * kenarBosluk - (maxX - minX) * olcek) / 2;
-  const kaydirY = kenarBosluk + (yukseklik - 2 * kenarBosluk - (maxY - minY) * olcek) / 2;
+  const kaydirY = ustB + (yukseklik - ustB - altB - (maxY - minY) * olcek) / 2;
   const donustur = ([x, y]) => [(x - minX) * olcek + kaydirX, (y - minY) * olcek + kaydirY];
 
   const d = (dizi) => dizi.map(donustur).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
@@ -359,7 +368,7 @@ export function cepheSVG(cephe, opts = {}) {
   if (!(L > 0) || !(W > 0) || !(H > 0)) return '';
 
   const {
-    mekanAdi = 'Mahal', genislik = 640, yukseklik = 360, donusAcisiDeg = 30,
+    mekanAdi = 'Mahal', genislik = 640, yukseklik = 360, donusAcisiDeg = 30, dar = false,
   } = opts;
   const kose = cephe.konum === 'kose';
   const proj = projeksiyonUret(donusAcisiDeg);
@@ -432,12 +441,13 @@ export function cepheSVG(cephe, opts = {}) {
 
   // Ölçü etiketleri kutunun dışına taşar; kenar payı ona göre geniş tutulur.
   const kenarBosluk = 72;
+  const [ustB, altB] = dar ? DAR_BOSLUK : [kenarBosluk, kenarBosluk];
   const olcek = Math.min(
     (genislik - 2 * kenarBosluk) / Math.max(0.01, maxX - minX),
-    (yukseklik - 2 * kenarBosluk) / Math.max(0.01, maxY - minY),
+    (yukseklik - ustB - altB) / Math.max(0.01, maxY - minY),
   );
   const kaydirX = kenarBosluk + (genislik - 2 * kenarBosluk - (maxX - minX) * olcek) / 2;
-  const kaydirY = kenarBosluk + (yukseklik - 2 * kenarBosluk - (maxY - minY) * olcek) / 2;
+  const kaydirY = ustB + (yukseklik - ustB - altB - (maxY - minY) * olcek) / 2;
   const donustur = ([x, y]) => [(x - minX) * olcek + kaydirX, (y - minY) * olcek + kaydirY];
   const d = (dizi) => dizi.map(donustur).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   const cizgi = (p1, p2) => {

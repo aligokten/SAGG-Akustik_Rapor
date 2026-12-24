@@ -749,6 +749,15 @@ QR kodlayıcı programın içindedir (`js/vendor/qrcode-generator.js`, MIT); QR 
 internet gerekmez. Sunucu tarafı (yükleme, doğrulama sayfası, yönetim listesi) saggplus.com
 deposundadır. Kod: `js/veri/rapor-dogrulama.js`.
 
+## Rapor sayfa dizgisi
+
+Rapor, yazdırma düzeninde ölçülerek A4 kâğıtlara dizilir (`js/arayuz/sayfa-numaralari.js`):
+
+- Alt şeride (QR ve sayfa numarası) içerik girmez; imza ve telif satırı yeni sayfaya tek başına düşmez.
+- Her bölüm dört sıkılık kademesinde denenir (`css/stil.css` → `.sik-1` … `.sik-3`). En az sayfa
+  tutan, eşitlikte en rahat okunan kademe seçilir; sayfa kazandırmıyorsa bölüm sıkılmaz.
+- Sığmayan tablo satır arasından bölünür, sütun başlığı yeni sayfada yinelenir.
+
 ## Proje dosyası: `.aku`
 
 Projeler programa özel **`.aku`** dosyası olarak kaydedilir (**Projeyi indir**) ve açılır
