@@ -1392,5 +1392,6 @@ table.icindekiler .ic-sayfa{
 .giris-penceresi p{ font-size:13px; color:var(--metin-2); margin:0 0 14px }
 .giris-penceresi label{ display:grid; gap:5px; font-size:12px; color:var(--soluk); margin-bottom:10px }
 .giris-penceresi .giris-hata{ color:var(--hata); margin:4px 0 0 }
-.giris-dugmeler{ display:flex; justify-content:flex-end; gap:8px; margin-top:14px }
+.kopya-penceresi{ width:min(520px, 92vw) }
+.giris-dugmeler{ display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:14px }
 @media print{ .giris-penceresi{ display:none !important } }

@@ -16,6 +16,7 @@ import * as HAZIR from './veri/hazir-gorseller.js';
 import * as SP from './veri/son-projeler.js';
 import * as AKU from './veri/aku-bicimi.js';
 import * as RD from './veri/rapor-dogrulama.js';
+import * as PK from './veri/proje-kopyasi.js';
 import { programSurumu } from './veri/lisans.js';
 import { favoriTaslaginiAyarla, favoriTaslaginiOku, favoriTaslaginiTemizle } from './arayuz/katman-editor.js';
 import * as D from './durum.js';
@@ -628,7 +629,100 @@ async function projeDosyasiniAc(baytlar, dosyaAdi) {
   delete veri.yonetmelik;
   const planCizim = veri.planCizim || null;
   delete veri.planCizim;
-  await projeyeGec(D.cepheleriNormallestir(veri), { ek, planCizim });
+  let proje = D.cepheleriNormallestir(veri);
+
+  // Raporu alınmış ya da dosyası yeniden adlandırılmış bir proje: aynı proje mi
+  // sürdürülüyor, yoksa ondan yeni bir proje mi türetiliyor? Sorulmazsa kopya,
+  // kaynağın kartının üzerine yazar ve onun QR kodunu taşırdı.
+  const yeniAd = PK.yeniDosyaAdi(proje, dosyaAdi);
+  if (proje.kimlik !== SP.ORNEK_KIMLIK && (PK.raporuAlinmis(proje) || (yeniAd && proje.kimlik))) {
+    const secim = await kopyaPenceresi({
+      baslik: 'Proje nasıl açılsın?',
+      aciklama: PK.raporuAlinmis(proje)
+        ? `"${proje.proje.ad || 'Adsız proje'}" projesinin raporu daha önce alınmış (QR kodu ${proje.dogrulama.kod}).`
+        : `Bu dosya "${proje.proje.ad || 'Adsız proje'}" projesinin yeniden adlandırılmış kopyası.`,
+      ad: yeniAd || kopyaAdi(proje),
+      kod: proje.proje.kod,
+      ayniDugme: 'Aynı projeyi aç',
+      onayDugme: 'Yeni proje olarak aç',
+    });
+    if (!secim) return;
+    if (secim !== 'ayni') proje = PK.projeKopyasi(proje, secim);
+  }
+  await projeyeGec(proje, { ek, planCizim });
+}
+
+function kopyaAdi(d) {
+  return `${String(d.proje?.ad || '').trim() || 'Adsız proje'} - kopya`;
+}
+
+/**
+ * Yeni projenin adını ve rapor kodunu sorar (Electron'da prompt() yoktur).
+ * @returns {Promise<null|'ayni'|{ad:string, kod:string}>} null: vazgeçildi
+ */
+function kopyaPenceresi({ baslik, aciklama, ad, kod, ayniDugme = '', onayDugme }) {
+  return new Promise((coz) => {
+    const p = document.createElement('dialog');
+    p.className = 'giris-penceresi kopya-penceresi';
+    p.innerHTML = `
+      <form method="dialog">
+        <h3></h3>
+        <p class="kopya-aciklama"></p>
+        <p>Yeni proje bütün hesapları ve çizimleri alır; <b>kendi QR kodu</b> olur ve rapor tarihi
+           bugüne çekilir. Kaynak proje ve onaylı raporu değişmez.</p>
+        <label>Yeni proje adı<input name="ad" type="text" required autocomplete="off"></label>
+        <label>Rapor kodu<input name="kod" type="text" autocomplete="off"></label>
+        <div class="giris-dugmeler">
+          <button type="button" class="dugme acik" value="iptal">Vazgeç</button>
+          ${ayniDugme ? '<button type="button" class="dugme acik" value="ayni"></button>' : ''}
+          <button type="submit" class="dugme"></button>
+        </div>
+      </form>`;
+    p.querySelector('h3').textContent = baslik;
+    p.querySelector('.kopya-aciklama').textContent = aciklama;
+    p.querySelector('[type="submit"]').textContent = onayDugme;
+    const form = p.querySelector('form');
+    form.elements.ad.value = ad || '';
+    form.elements.kod.value = kod || '';
+    document.body.appendChild(p);
+    const kapat = (sonuc) => { p.close(); p.remove(); coz(sonuc); };
+    p.querySelector('[value="iptal"]').addEventListener('click', () => kapat(null));
+    p.addEventListener('cancel', (e) => { e.preventDefault(); kapat(null); });
+    const ayni = p.querySelector('[value="ayni"]');
+    if (ayni) {
+      ayni.textContent = ayniDugme;
+      ayni.addEventListener('click', () => kapat('ayni'));
+    }
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const yeni = { ad: form.elements.ad.value.trim(), kod: form.elements.kod.value.trim() };
+      if (yeni.ad) kapat(yeni); else form.elements.ad.focus();
+    });
+    p.showModal();
+    form.elements.ad.select();
+  });
+}
+
+/**
+ * Farklı kaydet: projeden yeni ad ve yeni QR koduyla bir proje türetir, ona
+ * geçer ve .aku dosyasını indirir. Kaynak "Son projeler"de olduğu gibi kalır.
+ */
+async function farkliKaydet(kaynak) {
+  const secim = await kopyaPenceresi({
+    baslik: 'Farklı kaydet',
+    aciklama: `Kaynak: "${kaynak.proje?.ad || 'Adsız proje'}"`,
+    ad: kopyaAdi(kaynak),
+    kod: kaynak.proje?.kod,
+    onayDugme: 'Yeni proje oluştur',
+  });
+  if (!secim) return;
+  const planCizim = kaynak.plan ? await PD.cizimAl(kaynak.kimlik) : null;
+  await projeyeGec(D.normallestir(PK.projeKopyasi(kaynak, secim)), { sekme: 'proje', planCizim });
+  try {
+    await sonProjeyiKaydet({ dosyaAdi: await projeyiIndir(durum) });
+  } catch {
+    alert('Yeni proje açıldı ancak proje dosyası oluşturulamadı. "Projeyi indir" ile yeniden deneyin.');
+  }
 }
 
 /* ── Çizim ──────────────────────────────────────────────────────────── */
@@ -1262,6 +1356,25 @@ function olaylariBagla() {
         }).catch(() => alert('Proje verisi okunamadı.'));
         return;
       }
+      if (eylem === 'proje-kopyala') {
+        const k = dugme.dataset.kimlik;
+        (k === durum.kimlik ? Promise.resolve(durum) : SP.veriAl(k)).then((d) => {
+          if (!d?.proje) { alert('Proje verisi bulunamadı.'); return; }
+          return farkliKaydet(d);
+        }).catch(() => alert('Proje verisi okunamadı.'));
+        return;
+      }
+      if (eylem === 'dijital-kimlik-yenile') {
+        const eski = RD.dogrulamaHazirla(durum);
+        if (!confirm('Bu rapora yeni bir QR kodu verilecek. Proje içeriği değişmez.\n\n'
+          + (eski.yuklendi
+            ? `Eski kod (${eski.kod}) ve yüklenmiş dijital kopyası geçerli kalır.`
+            : `Eski kodun (${eski.kod}) dijital kopyası yüklenmedi; bu kodla basılmış bir PDF varsa QR'ı doğrulanamaz.`)
+          + '\n\nYeni kodun geçerli olması için raporu yeniden PDF\'e aktarın. Devam edilsin mi?')) return;
+        PK.yeniDijitalKimlik(durum);
+        ciz();
+        return;
+      }
       if (eylem === 'proje-kaldir') {
         const o = SP.ozetBul(dugme.dataset.kimlik);
         if (!o) return;
@@ -1405,6 +1518,10 @@ function olaylariBagla() {
     projeyiIndir(durum)
       .then((dosyaAdi) => sonProjeyiKaydet({ dosyaAdi }))
       .catch(() => alert('Proje dosyası oluşturulamadı.'));
+  });
+  $('#btn-farkli-kaydet').addEventListener('click', () => {
+    SP.kimlikAta(durum);
+    farkliKaydet(durum);
   });
   $('#btn-ornek').addEventListener('click', () => {
     if (confirm('Örnek proje açılacak. Mevcut proje "Son projeler" listesinde saklanır. Devam edilsin mi?')) {

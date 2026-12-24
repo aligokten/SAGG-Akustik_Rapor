@@ -734,6 +734,8 @@ Rapor PDF'inin gerçekliği QR kodla doğrulanır.
     düğmesini gösterir.
 - **Kodun ömrü:** Rapor değişmedikçe aynı kod kullanılır. Kopyası yüklenmiş bir rapor
   değişirse sonraki PDF yeni kod alır; yüklenmiş belge sessizce başka içerikle değişmez.
+- **Yeni dijital kimlik:** Rapor sekmesindeki **Yeni dijital kimlik oluştur** düğmesi aynı
+  rapora yeni bir kod verir; eski kod ve yüklenmiş kopyası geçerli kalır.
 - **Doğrulama sayfası:** QR'ı okutan kişi raporun her sayfasını şu etiketle görür:
   *"Bu akustik hesap raporu [tarih] tarihinde SAGG AKUSTİK HESAP PROGRAMI © kullanılarak
   Akustik Uzmanı [ad soyad] tarafından hazırlanmıştır."* Tarih proje künyesindeki rapor
@@ -806,6 +808,20 @@ deposu). Projeyi başka bir bilgisayara taşımak için **Projeyi indir** ile al
 kullanılır. Dosya projenin kimliğini taşıdığı için, aynı dosya tekrar açıldığında listede yeni
 kart açılmaz, aynı kart güncellenir. Kod: `js/veri/son-projeler.js`,
 `js/arayuz/sekme-baslangic.js`.
+
+### Onaylı projeden yeni proje
+
+Benzer bir işe baştan başlamamak için var olan proje kopyalanır. Kopya bütün hesapları ve
+çizimleri alır, ama kendi proje kimliği ve **kendi QR kodu** olur; rapor tarihi bugüne çekilir,
+EK-10 belge numarası boşalır. Kaynak proje ve onaylı raporu değişmez. Üç yolu vardır:
+
+- Üst çubuktaki **Farklı kaydet…**: yeni ad ve rapor kodu sorulur, kopya açılır ve `.aku`
+  dosyası indirilir.
+- **Son projeler** kartındaki kopyalama düğmesi: aynı işlem, projeyi açmadan.
+- **Proje aç…** ya da çift tıklama: raporu alınmış veya adı değiştirilmiş bir `.aku` dosyasında
+  program "Aynı projeyi aç / Yeni proje olarak aç" diye sorar.
+
+Kod: `js/veri/proje-kopyasi.js`.
 
 ## Raporun ön bölümü
 

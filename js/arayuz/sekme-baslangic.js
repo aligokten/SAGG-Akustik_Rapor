@@ -101,6 +101,8 @@ function kart(o, acik) {
     <div class="proje-eylemler">
       <button type="button" class="ikon-dugme${o.sabit ? ' secili' : ''}" data-eylem="proje-sabitle"
         data-kimlik="${kacis(o.kimlik)}" title="${o.sabit ? 'Sabitlemeyi kaldır' : 'Başa sabitle'}">${simge('raptiye', '')}</button>
+      <button type="button" class="ikon-dugme" data-eylem="proje-kopyala" data-kimlik="${kacis(o.kimlik)}"
+        title="Bu projeden yeni proje oluştur (yeni ad, yeni QR kodu)">${simge('kopyala', '')}</button>
       <button type="button" class="ikon-dugme" data-eylem="proje-indir" data-kimlik="${kacis(o.kimlik)}"
         title="Proje dosyasını (.aku) indir">${simge('indir', '')}</button>
       <button type="button" class="ikon-dugme" data-eylem="proje-kaldir" data-kimlik="${kacis(o.kimlik)}"

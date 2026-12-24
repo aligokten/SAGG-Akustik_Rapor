@@ -64,6 +64,7 @@ function dogrulamaCubugu(durum) {
         adresini açar. PDF kaydedildikten sonra dijital kopyası bu adrese yüklenir.
       </div>
     </div>
+    <button type="button" class="dugme acik kucuk" data-eylem="dijital-kimlik-yenile" title="Aynı rapora yeni bir QR kodu ver">Yeni dijital kimlik oluştur</button>
     <label class="dugme acik kucuk" for="rapor-pdf-yukle" title="Kaydettiğiniz rapor PDF'ini doğrulama sunucusuna yükleyin">PDF'i doğrulamaya yükle…</label>
     <input type="file" id="rapor-pdf-yukle" accept="application/pdf,.pdf" hidden>
   </div>`;
