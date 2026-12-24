@@ -55,7 +55,9 @@
         <button type="button" class="dugme acik" id="btn-ornek">Örnek proje</button>
         <label class="dugme acik" for="dosya-ac" title="SAGG Akustik proje dosyası (.aku) ya da eski .json">Proje aç</label>
         <input type="file" id="dosya-ac" accept=".aku,.json,application/json" hidden>
-        <button type="button" class="dugme" id="btn-kaydet">Projeyi indir</button>
+        <span class="kayit-durumu" id="kayit-durumu" role="status"></span>
+        <button type="button" class="dugme" id="btn-dosyaya-kaydet">Kaydet</button>
+        <button type="button" class="dugme acik" id="btn-kaydet" title="Projeyi seçeceğiniz yere .aku dosyası olarak kaydet">Projeyi indir</button>
         <button type="button" class="dugme acik" id="btn-farkli-kaydet" title="Bu projeden yeni ad ve yeni QR koduyla yeni bir proje oluştur">Farklı kaydet…</button>
         <button type="button" class="dugme tehlike" id="btn-sifirla">Sıfırla</button>
       </div>

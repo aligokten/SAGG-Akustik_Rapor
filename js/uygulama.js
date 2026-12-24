@@ -16,6 +16,7 @@ import * as HAZIR from './veri/hazir-gorseller.js';
 import * as SP from './veri/son-projeler.js';
 import * as AKU from './veri/aku-bicimi.js';
 import * as RD from './veri/rapor-dogrulama.js';
+import * as DK from './veri/dosya-kaydi.js';
 import * as PK from './veri/proje-kopyasi.js';
 import { programSurumu } from './veri/lisans.js';
 import { favoriTaslaginiAyarla, favoriTaslaginiOku, favoriTaslaginiTemizle } from './arayuz/katman-editor.js';
@@ -488,9 +489,10 @@ const sonYazilan = { kimlik: '', json: '' };
 
 async function sonProjeyiKaydet(ek = {}, d = durum) {
   clearTimeout(sonProjeZamani);
-  if (!SP.kullanilabilir()) return null;
   SP.kimlikAta(d);
   const json = JSON.stringify(d);
+  if (d === durum) kayitDurumunuGoster(json);
+  if (!SP.kullanilabilir()) return null;
   const ayni = sonYazilan.kimlik === d.kimlik && sonYazilan.json === json && SP.ozetBul(d.kimlik);
   if (ayni && !ek.acildi && !ek.dosyaAdi) return null;
   try {
@@ -593,16 +595,78 @@ function projeDosyaAdi(d) {
   return AKU.dosyaAdi(d.proje?.ad);
 }
 
-/** Projeyi .aku dosyası olarak indirir (yönetmelik veri paketiyle birlikte). */
-async function projeyiIndir(d) {
+/** Projenin .aku baytları (yönetmelik veri paketi ve plan çizimiyle). */
+async function akuBaytlari(d, dosyaAdi) {
   // Plan çizimi proje verisinin dışında durur; dosyaya burada eklenir.
   const planCizim = d.plan ? await PD.cizimAl(d.kimlik) : null;
-  const baytlar = await AKU.akuYaz(
+  return AKU.akuYaz(
     { ...d, yonetmelik: veriPaketiOzet(), ...(planCizim ? { planCizim } : {}) },
-    { uygulamaSurumu: programSurumu() });
-  const dosyaAdi = projeDosyaAdi(d);
-  bloguIndir(new Blob([baytlar], { type: AKU.MIME }), dosyaAdi);
-  return dosyaAdi;
+    { uygulamaSurumu: programSurumu(), dosyaAdi });
+}
+
+/* Açık projenin dosyadaki son hâli: "kaydedilmemiş değişiklik" uyarısı için. */
+const dosyadaki = { kimlik: '', json: '', metin: '' };
+
+function dosyadakiniAyarla(json, metin) {
+  Object.assign(dosyadaki, { kimlik: durum.kimlik, json, metin });
+  kayitDurumunuGoster(json);
+}
+
+function kayitDurumunuGoster(json) {
+  const el = $('#kayit-durumu');
+  if (!el) return;
+  const bizim = dosyadaki.kimlik === durum.kimlik;
+  const degisti = bizim && dosyadaki.json !== json;
+  el.textContent = !bizim ? '' : degisti ? 'Kaydedilmedi' : dosyadaki.metin;
+  el.classList.toggle('bekliyor', degisti);
+}
+
+/**
+ * Projeyi .aku dosyasına yazar. Proje daha önce kaydedildiyse ya da dosyadan
+ * açıldıysa aynı dosyanın üzerine; değilse (ya da `yerSor` ise) yer sorulur.
+ * @returns {Promise<string|null>} dosya adı; vazgeçildiyse null
+ */
+let kayitSuruyor = false;
+async function dosyayaKaydet(d, { yerSor = false } = {}) {
+  if (kayitSuruyor) return null;
+  kayitSuruyor = true;
+  try {
+    SP.kimlikAta(d);
+    let json = '';
+    const sonuc = await DK.kaydet({
+      kimlik: d.kimlik,
+      onerilen: projeDosyaAdi(d),
+      yerSor,
+      uret: (ad) => { json = JSON.stringify(d); return akuBaytlari(d, ad); },
+      indir: bloguIndir,
+      degismisOnayi: (ad) => confirm(`"${ad}" son kayıttan sonra başka bir yerde değiştirilmiş. `
+        + 'Üzerine yazılırsa oradaki değişiklikler kaybolur.\n\nÜzerine yazılsın mı?'),
+    });
+    if (!sonuc) return null;
+    if (d.kimlik === durum.kimlik) {
+      const saat = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      dosyadakiniAyarla(json, `${sonuc.yontem === 'dosya' ? 'Kaydedildi' : 'İndirildi'} ${saat}`);
+      $('#kayit-durumu').title = sonuc.ad;
+      kayitDurumunuGoster(JSON.stringify(durum));
+      await sonProjeyiKaydet({ dosyaAdi: sonuc.ad });
+    }
+    return sonuc.ad;
+  } catch (h) {
+    alert(`Proje dosyaya kaydedilemedi.\n\n${h?.message || h}\n\nÇalışmanız bu cihazdaki `
+      + '"Son projeler" listesinde duruyor; "Projeyi indir" ile başka bir yere kaydedebilirsiniz.');
+    return null;
+  } finally {
+    kayitSuruyor = false;
+  }
+}
+
+/** Kaydet düğmesi, Ctrl/Cmd+S ve masaüstü menüsü. */
+function acikProjeyiKaydet() {
+  if (document.querySelector('dialog[open]')) return;
+  // Yazılmakta olan alan, değeri ancak odaktan çıkınca projeye işler.
+  const alan = document.activeElement;
+  if (alan?.matches?.('input, textarea, select')) { alan.blur(); alan.focus({ preventScroll: true }); }
+  dosyayaKaydet(durum);
 }
 
 /**
@@ -610,10 +674,12 @@ async function projeyiIndir(d) {
  * "Katmanlı Model v3" JSON'u. Dosya seçme penceresi ve masaüstünde
  * dosyaya çift tıklama aynı yoldan geçer.
  */
-async function projeDosyasiniAc(baytlar, dosyaAdi) {
+/** @param {Object} [kaynak] Dosyanın kendisi: { dosya } | { yol } | { tutamac, dosya } */
+async function projeDosyasiniAc(baytlar, dosyaAdi, kaynak = {}) {
   let veri;
+  let zarf;
   try {
-    ({ proje: veri } = await AKU.akuOku(baytlar));
+    ({ proje: veri, zarf } = await AKU.akuOku(baytlar));
   } catch (h) {
     alert(h instanceof AKU.AkuHatasi ? h.message : 'Dosya okunamadı.');
     return;
@@ -634,7 +700,8 @@ async function projeDosyasiniAc(baytlar, dosyaAdi) {
   // Raporu alınmış ya da dosyası yeniden adlandırılmış bir proje: aynı proje mi
   // sürdürülüyor, yoksa ondan yeni bir proje mi türetiliyor? Sorulmazsa kopya,
   // kaynağın kartının üzerine yazar ve onun QR kodunu taşırdı.
-  const yeniAd = PK.yeniDosyaAdi(proje, dosyaAdi);
+  const yeniAd = PK.yeniDosyaAdi(proje, dosyaAdi, zarf?.dosyaAdi);
+  let kopya = false;
   if (proje.kimlik !== SP.ORNEK_KIMLIK && (PK.raporuAlinmis(proje) || (yeniAd && proje.kimlik))) {
     const secim = await kopyaPenceresi({
       baslik: 'Proje nasıl açılsın?',
@@ -647,9 +714,15 @@ async function projeDosyasiniAc(baytlar, dosyaAdi) {
       onayDugme: 'Yeni proje olarak aç',
     });
     if (!secim) return;
-    if (secim !== 'ayni') proje = PK.projeKopyasi(proje, secim);
+    if (secim !== 'ayni') { proje = PK.projeKopyasi(proje, secim); kopya = true; }
   }
   await projeyeGec(proje, { ek, planCizim });
+  // Kaydet açılan dosyanın üzerine yazar. Türetilen yeni proje bağlanmaz:
+  // ilk Kaydet yer sorar, kaynak dosya yanlışlıkla değişmez.
+  if (!kopya && /\.aku$/i.test(dosyaAdi)) {
+    await DK.bagla(durum.kimlik, kaynak);
+    dosyadakiniAyarla(JSON.stringify(durum), '');
+  } else if (!kopya) await DK.coz(durum.kimlik);
 }
 
 function kopyaAdi(d) {
@@ -718,11 +791,16 @@ async function farkliKaydet(kaynak) {
   if (!secim) return;
   const planCizim = kaynak.plan ? await PD.cizimAl(kaynak.kimlik) : null;
   await projeyeGec(D.normallestir(PK.projeKopyasi(kaynak, secim)), { sekme: 'proje', planCizim });
-  try {
-    await sonProjeyiKaydet({ dosyaAdi: await projeyiIndir(durum) });
-  } catch {
-    alert('Yeni proje açıldı ancak proje dosyası oluşturulamadı. "Projeyi indir" ile yeniden deneyin.');
-  }
+  await dosyayaKaydet(durum, { yerSor: true });
+}
+
+/** Örnek projeyi baştan yükler; önceki örneğin dosyasının üzerine yazılmaz. */
+async function ornegiAc() {
+  const ornek = D.ornekProje();
+  ornek.kimlik = SP.ORNEK_KIMLIK;
+  await DK.coz(ornek.kimlik);
+  dosyadaki.kimlik = '';
+  await projeyeGec(ornek);
 }
 
 /* ── Çizim ──────────────────────────────────────────────────────────── */
@@ -1289,7 +1367,7 @@ function olaylariBagla() {
       setTimeout(gecikmeliCiz, 0);
     } else if (el.id === 'dosya-ac' && el.files?.[0]) {
       const dosya = el.files[0];
-      dosya.arrayBuffer().then((b) => projeDosyasiniAc(b, dosya.name));
+      dosya.arrayBuffer().then((b) => projeDosyasiniAc(b, dosya.name, { dosya }));
       el.value = '';
     } else if (el.id === 'plan-dosya' && el.files?.[0]) {
       const dosya = el.files[0];
@@ -1338,9 +1416,7 @@ function olaylariBagla() {
         return;
       }
       if (eylem === 'proje-ornek') {
-        const ornek = D.ornekProje();
-        ornek.kimlik = SP.ORNEK_KIMLIK;
-        projeyeGec(ornek);
+        ornegiAc();
         return;
       }
       if (eylem === 'proje-sabitle') {
@@ -1352,7 +1428,7 @@ function olaylariBagla() {
         const k = dugme.dataset.kimlik;
         (k === durum.kimlik ? Promise.resolve(durum) : SP.veriAl(k)).then((d) => {
           if (!d?.proje) { alert('Proje verisi bulunamadı.'); return; }
-          return projeyiIndir(d);
+          return dosyayaKaydet(d, { yerSor: true });
         }).catch(() => alert('Proje verisi okunamadı.'));
         return;
       }
@@ -1513,11 +1589,29 @@ function olaylariBagla() {
     if (e.key === 'Enter' && e.target.dataset?.projeAc) sonProjeyiAc(e.target.dataset.projeAc);
   });
 
-  $('#btn-kaydet').addEventListener('click', () => {
-    SP.kimlikAta(durum);
-    projeyiIndir(durum)
-      .then((dosyaAdi) => sonProjeyiKaydet({ dosyaAdi }))
-      .catch(() => alert('Proje dosyası oluşturulamadı.'));
+  const kisayol = /mac/i.test(navigator.platform) ? '⌘S' : 'Ctrl+S';
+  $('#btn-dosyaya-kaydet').title = DK.uzerineYazilabilir()
+    ? `Son kaydedilen .aku dosyasının üzerine kaydet (${kisayol})`
+    : `Projeyi .aku dosyası olarak indir (${kisayol}); bu tarayıcı var olan dosyanın üzerine yazamaz`;
+  $('#btn-dosyaya-kaydet').addEventListener('click', acikProjeyiKaydet);
+  // Masaüstünde kısayol menüden gelir (bkz. masaustu/yardimcilar.js).
+  if (!window.saggMasaustu?.kaydetIstegi) {
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (!e.repeat) acikProjeyiKaydet();
+      }
+    });
+  }
+  window.saggMasaustu?.kaydetIstegi?.(acikProjeyiKaydet);
+  $('#btn-kaydet').addEventListener('click', () => dosyayaKaydet(durum, { yerSor: true }));
+  // Chrome/Edge: dosya, sonra üzerine yazılabilecek biçimde seçtirilir.
+  $('#dosya-ac').addEventListener('click', (e) => {
+    if (!DK.tutamaclaAcilabilir()) return;
+    e.preventDefault();
+    DK.dosyaSec().then(async (s) => {
+      if (s) await projeDosyasiniAc(await s.dosya.arrayBuffer(), s.dosya.name, s);
+    }).catch(() => alert('Dosya okunamadı.'));
   });
   $('#btn-farkli-kaydet').addEventListener('click', () => {
     SP.kimlikAta(durum);
@@ -1525,9 +1619,7 @@ function olaylariBagla() {
   });
   $('#btn-ornek').addEventListener('click', () => {
     if (confirm('Örnek proje açılacak. Mevcut proje "Son projeler" listesinde saklanır. Devam edilsin mi?')) {
-      const ornek = D.ornekProje();
-      ornek.kimlik = SP.ORNEK_KIMLIK;
-      projeyeGec(ornek);
+      ornegiAc();
     }
   });
   $('#btn-sifirla').addEventListener('click', () => {
@@ -1608,7 +1700,7 @@ async function masaustuDosyalariniBagla() {
   if (!kopru?.bekleyenDosyalar) return;
   const cek = async () => {
     for (const d of await kopru.bekleyenDosyalar().catch(() => [])) {
-      await projeDosyasiniAc(d.veri, d.ad);
+      await projeDosyasiniAc(d.veri, d.ad, { yol: d.yol });
     }
   };
   kopru.dosyaGelince?.(cek);

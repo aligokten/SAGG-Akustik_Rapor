@@ -52,14 +52,15 @@ function govde(dosya) {
 }
 
 /**
- * Dosya, içindeki projenin adından farklı bir adla mı kaydedilmiş?
+ * Dosya, kaydedildiği addan (`yazilanAd`; eski dosyalarda yoktur, o zaman
+ * içindeki projenin adından) farklı bir ad mı taşıyor?
  * Öyleyse yeni ad (dosya adı) döner; değilse ''. Yalnızca .aku için: eski
  * .json dosyaları başka bir adlandırma kuralı kullanabilir.
  */
-export function yeniDosyaAdi(d, dosya) {
+export function yeniDosyaAdi(d, dosya, yazilanAd = '') {
   if (!/\.aku$/i.test(String(dosya || ''))) return '';
   const ad = govde(dosya);
-  const beklenen = govde(akuDosyaAdi(String(d?.proje?.ad || '').normalize('NFC')));
+  const beklenen = govde(yazilanAd || akuDosyaAdi(String(d?.proje?.ad || '').normalize('NFC')));
   return ad && ad.toLocaleLowerCase('tr') !== beklenen.toLocaleLowerCase('tr') ? ad : '';
 }
 

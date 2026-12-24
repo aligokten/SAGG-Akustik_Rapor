@@ -8,7 +8,7 @@
  * yalnızca ana sürece bir istek iletir, dosyayı nereye yazacağını kullanıcı
  * kaydetme penceresinde seçer.
  */
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('saggMasaustu', {
   surum: (process.argv.find((a) => a.startsWith('--sagg-surum=')) || '=').split('=')[1] || null,
@@ -36,4 +36,24 @@ contextBridge.exposeInMainWorld('saggMasaustu', {
   dogrulamaGiris: (email, sifre) => ipcRenderer.invoke('sagg:dogrulama-giris', { email, sifre }),
   /** Menüdeki "Raporu PDF olarak kaydet…" (Ctrl/Cmd+P) seçildiğinde. */
   pdfIstegi: (geriCagri) => ipcRenderer.on('sagg:pdf-iste', () => geriCagri()),
+  /** Menüdeki "Kaydet" (Ctrl/Cmd+S) seçildiğinde. */
+  kaydetIstegi: (geriCagri) => ipcRenderer.on('sagg:kaydet-iste', () => geriCagri()),
+  /**
+   * Projenin yazılacağı .aku dosyasını belirler: bağlı dosya, yoksa kaydetme
+   * penceresi. Yanıt { ad } ya da vazgeçildiyse null. Yazma kayitYaz iledir;
+   * arayüz yazılacak yolu kendisi veremez.
+   */
+  kayitYeri: (istek) => ipcRenderer.invoke('sagg:kayit-yeri', istek),
+  kayitYaz: (istek) => ipcRenderer.invoke('sagg:kayit-yaz', istek),
+  /**
+   * Açılan dosyayı projeye bağlar. `kaynak`: kullanıcının seçtiği File (yolu
+   * Electron'dan okunur) ya da ana sürecin çift tıklamada verdiği yol.
+   */
+  kayitBagla: (kimlik, kaynak) => {
+    if (typeof kaynak === 'string') return ipcRenderer.invoke('sagg:kayit-bagla', { kimlik, yol: kaynak });
+    let yol = '';
+    try { yol = webUtils.getPathForFile(kaynak); } catch { /* diskte karşılığı yok */ }
+    return ipcRenderer.invoke('sagg:kayit-bagla', { kimlik, yol, secildi: true });
+  },
+  kayitCoz: (kimlik) => ipcRenderer.invoke('sagg:kayit-coz', kimlik),
 });

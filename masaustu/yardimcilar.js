@@ -172,6 +172,7 @@ export function menuSablonu(eylemler, surum, platform = '') {
     {
       label: 'Dosya',
       submenu: [
+        { label: 'Kaydet', accelerator: 'CmdOrCtrl+S', click: e.kaydet },
         { label: 'Raporu PDF olarak kaydet…', accelerator: 'CmdOrCtrl+P', click: e.pdf },
         ...(mac ? [] : [{ type: 'separator' }, { label: 'Çıkış', role: 'quit' }]),
       ],

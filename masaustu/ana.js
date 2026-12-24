@@ -27,6 +27,8 @@ import {
   DOGRULAMA_SUNUCUSU,
 } from './yardimcilar.js';
 
+import { ProjeDosyalari, akuUzantisi } from './proje-dosyalari.js';
+
 const buDosya = path.dirname(fileURLToPath(import.meta.url));
 /** Web uygulamasının kökü (index.html'in bulunduğu dizin). */
 const KOK = path.join(buDosya, '..');
@@ -42,6 +44,12 @@ const ANA_SAYFA = `${SEMA}://yerel/index.html`;
  */
 const bekleyenDosyalar = [];
 let arayuzHazir = false;
+
+/** Kaydet'in yazacağı dosyalar (whenReady'de kurulur) ve seçilmiş hedefler. */
+let projeDosyalari = null;
+const secilenYerler = new Map();
+/** İşletim sisteminin verdiği yollar: arayüz yalnızca bunları geri verebilir. */
+const verilenYollar = new Set();
 
 /** Tek örnek kilidi: ikinci kez açılırsa var olan pencere öne getirilir. */
 if (!app.requestSingleInstanceLock()) {
@@ -80,6 +88,16 @@ function kur() {
     ipcMain.handle('sagg:bekleyen-dosyalar', () => bekleyenDosyalariVer());
     ipcMain.handle('sagg:rapor-dogrula', (_olay, istek) => raporuDogrulamayaYukle(istek));
     ipcMain.handle('sagg:dogrulama-giris', (_olay, bilgi) => dogrulamaGirisi(bilgi));
+    projeDosyalari = new ProjeDosyalari(path.join(app.getPath('userData'), 'proje-dosyalari.json'));
+    ipcMain.handle('sagg:kayit-yeri', (olay, istek) =>
+      kayitYeri(BrowserWindow.fromWebContents(olay.sender), istek));
+    ipcMain.handle('sagg:kayit-yaz', (_olay, istek) => kayitYaz(istek));
+    ipcMain.handle('sagg:kayit-bagla', async (_olay, { kimlik, yol, secildi } = {}) => {
+      if ((secildi || verilenYollar.has(yol)) && await projeDosyalari.bagla(kimlik, yol)) return true;
+      await projeDosyalari.coz(kimlik);
+      return false;
+    });
+    ipcMain.handle('sagg:kayit-coz', (_olay, kimlik) => projeDosyalari.coz(kimlik));
     const pencere = pencereAc();
     menuKur(pencere);
     guncellemeyiBaslat(pencere);
@@ -120,12 +138,71 @@ async function bekleyenDosyalariVer() {
   const sonuc = [];
   for (const yol of yollar) {
     try {
-      sonuc.push({ ad: path.basename(yol), veri: await fs.readFile(yol) });
+      const tamYol = path.resolve(yol);
+      sonuc.push({ ad: path.basename(tamYol), veri: await fs.readFile(tamYol), yol: tamYol });
+      verilenYollar.add(tamYol);
     } catch (hata) {
       dialog.showErrorBox('Dosya açılamadı', `${yol}\n\n${hata?.message || hata}`);
     }
   }
   return sonuc;
+}
+
+/* ── Projeyi .aku dosyasına kaydetme ───────────────────────────────── */
+
+let sonKlasor = null;
+
+/**
+ * Projenin yazılacağı dosyayı belirler ve kayitYaz için aklında tutar.
+ * Dosya silinmiş/taşınmışsa ya da ilk kayıtsa yer sorulur; program dışında
+ * değişmişse (ör. başka bilgisayarda düzenlenip eşitlenmiş) onay istenir.
+ */
+async function kayitYeri(pencere, { kimlik, onerilen, yerSor } = {}) {
+  if (!kimlik) return null;
+  const bag = await projeDosyalari.bul(kimlik);
+  let sor = !!yerSor || !bag || bag.durum === 'yok';
+  if (!sor && bag.durum === 'degismis') {
+    const { response } = await dialog.showMessageBox(pencere, {
+      type: 'warning',
+      title: 'Dosya dışarıda değişmiş',
+      message: `"${path.basename(bag.yol)}" son kayıttan sonra başka bir yerde değiştirilmiş.`,
+      detail: 'Üzerine yazarsanız oradaki değişiklikler kaybolur.',
+      buttons: ['Başka yere kaydet…', 'Üzerine yaz', 'Vazgeç'],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (response === 2) return null;
+    sor = response === 0;
+  }
+
+  let yol = bag?.yol;
+  if (sor) {
+    const ad = String(onerilen || 'akustik-proje.aku').replace(/[\\/:*?"<>|]/g, '-');
+    const klasor = bag && bag.durum !== 'yok' ? path.dirname(bag.yol) : sonKlasor || app.getPath('documents');
+    const secim = await dialog.showSaveDialog(pencere, {
+      title: 'Projeyi kaydet',
+      defaultPath: path.join(klasor, ad),
+      filters: [{ name: 'SAGG Akustik projesi', extensions: ['aku'] }],
+      buttonLabel: 'Kaydet',
+    });
+    if (secim.canceled || !secim.filePath) return null;
+    yol = akuUzantisi(secim.filePath);
+    sonKlasor = path.dirname(yol);
+  }
+  secilenYerler.set(kimlik, yol);
+  return { ad: path.basename(yol) };
+}
+
+async function kayitYaz({ kimlik, veri } = {}) {
+  const yol = secilenYerler.get(kimlik);
+  secilenYerler.delete(kimlik);
+  if (!yol || !veri?.length) return { durum: 'hata', mesaj: 'Kaydedilecek yer belirlenmedi.' };
+  try {
+    await projeDosyalari.yaz(kimlik, yol, Buffer.from(veri));
+    return { durum: 'kaydedildi' };
+  } catch (hata) {
+    return { durum: 'hata', mesaj: `${yol}\n${hata?.message || hata}` };
+  }
 }
 
 /* ── Rapor doğrulama: dijital kopyanın yüklenmesi ───────────────────── */
@@ -338,6 +415,7 @@ function menuKur(pencere) {
     // Menü PDF'i doğrudan yazmaz; arayüzdeki akışı başlatır (rapor sekmesine
     // geçer, doğrulama kodunu hazırlar, kaydettikten sonra dijital kopyayı
     // yükler). Böylece düğme ile menü aynı sonucu verir.
+    kaydet: () => pencere.webContents.send('sagg:kaydet-iste'),
     pdf: () => pencere.webContents.send('sagg:pdf-iste'),
     guncelleme: () => guncellemeyiElleDenetle(pencere),
     web: () => shell.openExternal(BAGLANTILAR.web),

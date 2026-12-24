@@ -761,6 +761,19 @@ Projeler programa özel **`.aku`** dosyası olarak kaydedilir (**Projeyi indir**
 | Boyut | Örnek proje: `.aku` 3,9 KB, eski `.json` 10 KB (gömülü görseller zaten sıkıştırılmış olduğundan onlarda kazanç azdır) |
 | MIME türü | `application/x-sagg-aku` |
 
+### Kaydet
+
+**Kaydet** (Ctrl/Cmd+S) çalışmayı son kaydedilen ya da açılan `.aku` dosyasının üzerine yazar;
+proje hiç kaydedilmediyse yer sorar. Düğmenin yanında son kayıt saati ya da, kaydedilmemiş
+değişiklik varsa, "Kaydedilmedi" yazar. **Projeyi indir** her zaman yer sorar ve sonraki Kaydet oraya yazar.
+
+- Masaüstü: önce geçici dosyaya yazılır, sonra yerine konur; yazma sırasında çökme önceki kaydı
+  bozmaz. Dosya silinmiş/taşınmışsa yer, dışarıda değişmişse onay sorulur. Bağlar kullanıcı veri
+  klasöründeki `proje-dosyalari.json` içindedir (`masaustu/proje-dosyalari.js`).
+- Web: Chrome ve Edge'de aynı dosyanın üzerine yazılır (tarayıcı bir kez izin ister). Safari,
+  Firefox ve Brave buna izin vermez; dosya her Kaydet'te yeniden indirilir (`js/veri/dosya-kaydi.js`).
+- Onaylı projeden türetilen yeni proje kaynak dosyaya bağlanmaz; ilk Kaydet yer sorar.
+
 ```json
 {
   "bicim": "SAGG-AKU",

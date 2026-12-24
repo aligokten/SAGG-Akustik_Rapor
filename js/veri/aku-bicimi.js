@@ -47,6 +47,7 @@ async function akistanBaytlar(akis) {
  * @param {Object} proje Proje durumu (gerekirse `yonetmelik` paketi dahil)
  * @param {Object} [meta]
  * @param {string} [meta.uygulamaSurumu]
+ * @param {string} [meta.dosyaAdi] Dosyanın kaydedildiği ad
  * @param {Date}   [meta.simdi]
  * @param {boolean} [meta.sikistir=true]
  * @returns {Promise<Uint8Array>}
@@ -57,6 +58,7 @@ export async function akuYaz(proje, meta = {}) {
     surum: BICIM_SURUMU,
     uygulama: 'SAGG Akustik Hesap Aracı',
     uygulamaSurumu: meta.uygulamaSurumu || '',
+    ...(meta.dosyaAdi ? { dosyaAdi: meta.dosyaAdi } : {}),   // yazıldığı ad: yeniden adlandırma buradan anlaşılır
     kaydedilme: (meta.simdi || new Date()).toISOString(),
     proje,
   };
